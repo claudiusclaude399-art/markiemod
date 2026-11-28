@@ -146,6 +146,9 @@ main{display:flex;gap:26px;justify-content:center;align-items:flex-start;padding
 .field input,.field select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 11px}
 .hint-text{font-size:12px;color:var(--muted);line-height:1.4}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.seg.two{grid-template-columns:1fr 1fr}
+.hint-text a{color:#7fdcbf}
+.hint-text ol{margin:6px 0 0;padding-left:18px}
 .seg button{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:9px 4px;cursor:pointer;font-weight:600;font-size:13px}
 .seg button.on{border-color:var(--accent);background:rgba(25,185,138,.15);color:#bdf5e2}
 .desc{font-size:12px;color:var(--muted);margin-top:6px;min-height:32px;line-height:1.4}
@@ -250,9 +253,15 @@ main{display:flex;gap:26px;justify-content:center;align-items:flex-start;padding
     <h2>New game</h2>
     <div class="hint-text">You vs <b>gpt-4.1-mini</b>. Nobody enforces the rules: drag any piece anywhere, and ChatGPT's moves get played no matter how illegal they are.</div>
     <div class="field">
-      <label for="keyInput">OpenAI API key</label>
-      <input id="keyInput" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false">
-      <div class="hint-text">Saved only in this browser and sent straight to api.openai.com.</div>
+      <label>Connect through</label>
+      <div class="seg two" id="provSeg">
+        <button data-v="github">GitHub (free)</button><button data-v="openai">OpenAI (paid)</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="keyInput" id="keyLabel">Key</label>
+      <input id="keyInput" type="password" autocomplete="off" spellcheck="false">
+      <div class="hint-text" id="keyHelp"></div>
     </div>
     <div class="field">
       <label>Play as</label>
@@ -279,8 +288,18 @@ main{display:flex;gap:26px;justify-content:center;align-items:flex-start;padding
 /* =========================================================
    Constants & helpers
    ========================================================= */
-const MODEL = 'gpt-4.1-mini';
-const API_URL = 'https://api.openai.com/v1/chat/completions';
+const PROVIDERS = {
+  github: {
+    url: 'https://models.github.ai/inference/chat/completions', model: 'openai/gpt-4.1-mini',
+    label: 'GitHub token', placeholder: 'github_pat_… or ghp_…',
+    help: 'Free, with a daily limit. Get a token:<ol><li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a> (sign up for GitHub if needed).</li><li>Name it "chess", then under <b>Permissions</b> click <b>Add permissions</b> and choose <b>Models</b> (read-only).</li><li>Click <b>Generate token</b>, copy it and paste it here.</li></ol>Saved only in this browser.',
+  },
+  openai: {
+    url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4.1-mini',
+    label: 'OpenAI API key', placeholder: 'sk-…',
+    help: 'Needs prepaid credit. Create a key at <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a>. Saved only in this browser.',
+  },
+};
 const FILES = 'abcdefgh';
 const NAMES = {p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
 const CHAOS = {
@@ -487,7 +506,9 @@ let hintsOn = store.get('hints', '1') === '1';
 let pendingTalk = [];
 const pieceEls = new Map();
 const settings = {
-  key: store.get('key', ''),
+  provider: store.get('provider', 'github'),
+  keys: {github: store.get('key_github', ''), openai: store.get('key_openai', '') || store.get('key', '')},
+  get key() { return this.keys[this.provider]; },
   color: store.get('color', 'w'),
   chaos: store.get('chaos', 'honest'),
 };
@@ -836,20 +857,33 @@ function parseMove(txt) {
   return {ok: true, move: {from: fm[0], to: tm[0], piece: normPiece(o.piece), promo: pr && 'qrbn'.includes(pr) ? pr : null, comment}};
 }
 
+let jsonModeOK = true;   // switched off if the service rejects response_format
 async function callOpenAI(messages) {
-  const res = await fetch(API_URL, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + settings.key},
-    body: JSON.stringify({model: MODEL, temperature: 0.8, max_tokens: 250, response_format: {type: 'json_object'}, messages}),
-  });
+  const prov = PROVIDERS[settings.provider];
+  const body = {model: prov.model, temperature: 0.8, max_tokens: 250, messages};
+  if (jsonModeOK) body.response_format = {type: 'json_object'};
+  let res;
+  try {
+    res = await fetch(prov.url, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + settings.key},
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new Error(settings.provider === 'github'
+      ? 'the browser couldn\'t connect to GitHub Models (no internet, or the browser blocked the request). Try another browser, or switch to OpenAI in Settings.'
+      : 'couldn\'t connect to OpenAI (' + e.message + ').');
+  }
   if (!res.ok) {
     let msg = 'HTTP ' + res.status;
-    try { const j = await res.json(); if (j.error && j.error.message) msg = j.error.message; } catch {}
-    if (res.status === 401) msg = 'invalid API key (' + msg + ')';
+    try { const j = await res.json(); const e = j.error || j; if (e.message) msg = e.message; } catch {}
+    if (res.status === 400 && jsonModeOK && /response_format|json/i.test(msg)) { jsonModeOK = false; return callOpenAI(messages); }
+    if (res.status === 401 || res.status === 403) msg = (settings.provider === 'github' ? 'GitHub rejected the token. Make sure it has the "Models" permission. ' : 'invalid API key. ') + '(' + msg + ')';
+    else if (res.status === 429) msg = (settings.provider === 'github' ? 'GitHub\'s free limit was hit. Wait a minute and retry (if it says daily limit, come back tomorrow). ' : 'rate limit or out of credit. ') + '(' + msg + ')';
     throw new Error(msg);
   }
   const j = await res.json();
-  return j.choices[0].message.content || '';
+  return (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
 }
 
 async function askGPT(token) {
@@ -866,7 +900,7 @@ async function askGPT(token) {
 
 async function gptTurn() {
   if (!S || S.over || S.turn !== S.gpt) return;
-  if (!settings.key) { apiError = 'no API key set (open Settings)'; renderStatus(); return; }
+  if (!settings.key) { apiError = 'no key set. Open Settings and paste one in'; renderStatus(); return; }
   const token = gameToken;
   busy = true; apiError = null; renderStatus();
   try {
@@ -934,7 +968,7 @@ function startGame() {
 }
 
 function openModal() {
-  $('#keyInput').value = settings.key;
+  setSeg('#provSeg', settings.provider);
   setSeg('#colorSeg', settings.color);
   setSeg('#chaosSeg', settings.chaos);
   $('#cancelBtn').style.display = S ? '' : 'none';
@@ -944,6 +978,13 @@ function openModal() {
 function setSeg(id, v) {
   document.querySelectorAll(id + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (id === '#chaosSeg') $('#chaosDesc').textContent = CHAOS[v].desc;
+  if (id === '#provSeg') {
+    const prov = PROVIDERS[v];
+    $('#keyLabel').textContent = prov.label;
+    $('#keyInput').placeholder = prov.placeholder;
+    $('#keyInput').value = settings.keys[v] || '';
+    $('#keyHelp').innerHTML = prov.help;
+  }
 }
 const segVal = id => document.querySelector(id + ' button.on').dataset.v;
 document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
@@ -954,8 +995,11 @@ $('#startBtn').onclick = () => {
   const key = $('#keyInput').value.trim();
   if (!key) { $('#keyInput').focus(); $('#keyInput').style.outline = '2px solid var(--danger)'; return; }
   $('#keyInput').style.outline = '';
-  settings.key = key; settings.color = segVal('#colorSeg'); settings.chaos = segVal('#chaosSeg');
-  store.set('key', key); store.set('color', settings.color); store.set('chaos', settings.chaos);
+  settings.provider = segVal('#provSeg'); settings.keys[settings.provider] = key;
+  settings.color = segVal('#colorSeg'); settings.chaos = segVal('#chaosSeg');
+  store.set('provider', settings.provider); store.set('key_' + settings.provider, key);
+  store.set('color', settings.color); store.set('chaos', settings.chaos);
+  jsonModeOK = true;
   $('#modal').classList.remove('show');
   startGame();
 };
