@@ -154,7 +154,11 @@ main{display:flex;gap:26px;justify-content:center;align-items:flex-start;padding
 .seg button.on{border-color:var(--accent);background:rgba(25,185,138,.15);color:#bdf5e2}
 .desc{font-size:12px;color:var(--muted);margin-top:6px;min-height:32px;line-height:1.4}
 
+#miniStatus{display:none;font-size:13px;font-weight:600;text-align:right;flex:1;min-width:0}
+#miniStatus.warn{color:var(--gold)}#miniStatus.bad{color:var(--danger)}
 @media (max-width:760px){
+  #miniStatus{display:block}
+  #botTray:empty{display:none}
   header{padding:14px 16px 4px}
   h1{font-size:22px}
   main{padding:8px 16px 28px;gap:16px}
@@ -192,6 +196,10 @@ main{display:flex;gap:26px;justify-content:center;align-items:flex-start;padding
 
 <main>
   <div class="board-col">
+      <div id="connectWrap" style="display:none;margin-bottom:4px">
+      <button class="btn primary" id="connectBtn" style="width:100%">Connect ChatGPT (free)</button>
+      <div class="hint-text" style="margin-top:6px">One time only. A Puter window opens: tap continue (no account or payment needed).</div>
+    </div>
     <div class="player-row">
       <div class="who"><span class="dot" id="topDot"></span><span id="topName">ChatGPT</span></div>
       <div class="tray" id="topTray"></div>
@@ -205,6 +213,7 @@ main{display:flex;gap:26px;justify-content:center;align-items:flex-start;padding
     </div>
     <div class="player-row">
       <div class="who"><span class="dot" id="botDot"></span><span>You</span></div>
+      <div id="miniStatus"></div>
       <div class="tray" id="botTray"></div>
     </div>
   </div>
@@ -233,6 +242,7 @@ main{display:flex;gap:26px;justify-content:center;align-items:flex-start;padding
         <span class="count">ChatGPT's illegal moves: <b id="cntGpt">0</b></span>
       </div>
       <div id="retryWrap" style="display:none;margin-top:10px"><button class="btn primary small" id="retryBtn">Retry ChatGPT's move</button></div>
+
     </div>
 
     <div class="box">
@@ -635,7 +645,10 @@ function renderStatus() {
   $('#cntMe').textContent = S.illegal.me;
   $('#cntGpt').textContent = S.illegal.gpt;
   $('#thinking').classList.toggle('show', busy);
-  $('#retryWrap').style.display = apiError && !S.over && !busy ? 'block' : 'none';
+  $('#retryWrap').style.display = apiError && !S.over && !busy && !needConnect ? 'block' : 'none';
+  $('#connectWrap').style.display = needConnect ? 'block' : 'none';
+  if (needConnect && !S.over && !busy) { st.textContent = S.turn === S.gpt ? 'Tap "Connect ChatGPT" so it can make its move.' : 'Tap "Connect ChatGPT" first (free, one time), then make your move.'; st.className = 'warn'; }
+  $('#miniStatus').textContent = st.textContent; $('#miniStatus').className = st.className;
   $('#undoBtn').disabled = !history.length;
   $('#resignBtn').disabled = !!S.over;
   $('#modeBadge').textContent = CHAOS[S.chaos].label;
@@ -866,12 +879,29 @@ function parseMove(txt) {
 }
 
 let jsonModeOK = true;   // switched off if the service rejects response_format
+let needConnect = false;
+async function puterReady() {
+  for (let i = 0; i < 50 && !(window.puter && window.puter.ai && window.puter.auth); i++) await sleep(200);   // script loads async
+  return !!(window.puter && window.puter.ai && window.puter.auth);
+}
+// Returns true when ChatGPT can be called. With Puter, that needs a (free) sign-in first.
+async function puterConnected() {
+  if (settings.provider !== 'puter') { needConnect = false; return true; }
+  if (!(await puterReady())) { needConnect = false; return true; }   // callPuter reports the load error
+  let signed = false;
+  try { signed = !!window.puter.auth.isSignedIn(); } catch {}
+  needConnect = !signed;
+  if (S) renderStatus();
+  return signed;
+}
 async function callPuter(messages) {
-  for (let i = 0; i < 50 && !(window.puter && window.puter.ai); i++) await sleep(200);   // script loads async
-  if (!window.puter || !window.puter.ai) throw new Error('couldn\'t load the free AI service (Puter). Check your internet connection, or pick GitHub/OpenAI in Settings.');
+  if (!(await puterReady())) throw new Error('couldn\'t load the free AI service (Puter). Check your internet, turn off Brave Shields / ad blockers for this site, then reload. Or pick GitHub/OpenAI in Settings.');
   let r;
   try {
-    r = await window.puter.ai.chat(messages, {model: PROVIDERS.puter.model, temperature: 0.8, max_tokens: 250, normalize: true});
+    r = await Promise.race([
+      window.puter.ai.chat(messages, {model: PROVIDERS.puter.model, temperature: 0.8, max_tokens: 250, normalize: true}),
+      sleep(60000).then(() => { throw {message: 'no answer after 60 seconds. Tap Retry.'}; }),
+    ]);
   } catch (e) {
     const m = (e && e.error && e.error.message) || (e && e.message) || (typeof e === 'string' ? e : JSON.stringify(e));
     throw new Error('Puter: ' + m);
@@ -925,6 +955,8 @@ async function gptTurn() {
   if (!S || S.over || S.turn !== S.gpt) return;
   if (!settings.key) { apiError = 'no key set. Open Settings and paste one in'; renderStatus(); return; }
   const token = gameToken;
+  if (!(await puterConnected())) { if (token === gameToken) renderStatus(); return; }
+  if (token !== gameToken || busy) return;
   busy = true; apiError = null; renderStatus();
   try {
     const mv = await askGPT(token);
@@ -987,7 +1019,7 @@ function startGame() {
   buildBoard();
   render();
   chat('sys', `New game. You're ${colorName(S.me)}. ChatGPT is in ${CHAOS[S.chaos].label} mode.`);
-  if (S.turn === S.gpt) gptTurn();
+  if (S.turn === S.gpt) gptTurn(); else puterConnected();
 }
 
 function openModal() {
@@ -1038,6 +1070,25 @@ $('#settingsBtn').onclick = openModal;
 $('#newBtn').onclick = openModal;
 $('#againBtn').onclick = openModal;
 $('#retryBtn').onclick = () => { apiError = null; gptTurn(); };
+$('#connectBtn').onclick = () => {
+  const btn = $('#connectBtn');
+  if (!window.puter || !window.puter.auth) {
+    chat('err', 'The free AI service (Puter) hasn\'t loaded. Check your internet, turn off Brave Shields / ad blockers for this site, and reload the page.');
+    return;
+  }
+  btn.disabled = true; btn.textContent = 'Connecting…';
+  // Called straight from the tap so the browser allows Puter's window to open.
+  window.puter.auth.signIn({attempt_temp_user_creation: true}).then(() => {
+    needConnect = false;
+    chat('sys', 'Connected! ChatGPT is ready.');
+    if (S) { renderStatus(); if (!S.over && S.turn === S.gpt) gptTurn(); }
+  }).catch(e => {
+    const m = (e && (e.msg || e.message || e.error)) || String(e);
+    chat('err', /blocked/i.test(m) || (e && e.error === 'popup_blocked')
+      ? 'Your browser blocked the Puter window. Allow pop-ups for this site (in Brave: tap the lion icon and turn Shields off), then tap Connect again.'
+      : 'Couldn\'t connect: ' + m);
+  }).finally(() => { btn.disabled = false; btn.textContent = 'Connect ChatGPT (free)'; });
+};
 $('#resignBtn').onclick = () => {
   if (!S || S.over) return;
   gameToken++; busy = false;
