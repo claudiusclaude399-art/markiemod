@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chess vs ChatGPT</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<script src="https://js.puter.com/v2/" async></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -254,11 +255,12 @@ main{display:flex;gap:26px;justify-content:center;align-items:flex-start;padding
     <div class="hint-text">You vs <b>gpt-4.1-mini</b>. Nobody enforces the rules: drag any piece anywhere, and ChatGPT's moves get played no matter how illegal they are.</div>
     <div class="field">
       <label>Connect through</label>
-      <div class="seg two" id="provSeg">
-        <button data-v="github">GitHub (free)</button><button data-v="openai">OpenAI (paid)</button>
+      <div class="seg" id="provSeg">
+        <button data-v="puter">Free (no key)</button><button data-v="github">GitHub token</button><button data-v="openai">OpenAI key</button>
       </div>
+      <div class="hint-text" id="provNote"></div>
     </div>
-    <div class="field">
+    <div class="field" id="keyField">
       <label for="keyInput" id="keyLabel">Key</label>
       <input id="keyInput" type="password" autocomplete="off" spellcheck="false">
       <div class="hint-text" id="keyHelp"></div>
@@ -289,12 +291,18 @@ main{display:flex;gap:26px;justify-content:center;align-items:flex-start;padding
    Constants & helpers
    ========================================================= */
 const PROVIDERS = {
+  puter: {
+    noKey: true, model: 'gpt-4.1-mini',
+    note: 'Works right away through Puter, a free service. The first time, a Puter window may pop up asking you to continue. That\'s normal and free.',
+  },
   github: {
+    note: '',
     url: 'https://models.github.ai/inference/chat/completions', model: 'openai/gpt-4.1-mini',
     label: 'GitHub token', placeholder: 'github_pat_… or ghp_…',
     help: 'Free, with a daily limit. Get a token:<ol><li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a> (sign up for GitHub if needed).</li><li>Name it "chess", then under <b>Permissions</b> click <b>Add permissions</b> and choose <b>Models</b> (read-only).</li><li>Click <b>Generate token</b>, copy it and paste it here.</li></ol>Saved only in this browser.',
   },
   openai: {
+    note: '',
     url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4.1-mini',
     label: 'OpenAI API key', placeholder: 'sk-…',
     help: 'Needs prepaid credit. Create a key at <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a>. Saved only in this browser.',
@@ -506,9 +514,9 @@ let hintsOn = store.get('hints', '1') === '1';
 let pendingTalk = [];
 const pieceEls = new Map();
 const settings = {
-  provider: store.get('provider', 'github'),
+  provider: PROVIDERS[store.get('provider', 'puter')] ? store.get('provider', 'puter') : 'puter',
   keys: {github: store.get('key_github', ''), openai: store.get('key_openai', '') || store.get('key', '')},
-  get key() { return this.keys[this.provider]; },
+  get key() { return PROVIDERS[this.provider].noKey ? 'none' : this.keys[this.provider]; },
   color: store.get('color', 'w'),
   chaos: store.get('chaos', 'honest'),
 };
@@ -858,7 +866,22 @@ function parseMove(txt) {
 }
 
 let jsonModeOK = true;   // switched off if the service rejects response_format
+async function callPuter(messages) {
+  for (let i = 0; i < 50 && !(window.puter && window.puter.ai); i++) await sleep(200);   // script loads async
+  if (!window.puter || !window.puter.ai) throw new Error('couldn\'t load the free AI service (Puter). Check your internet connection, or pick GitHub/OpenAI in Settings.');
+  let r;
+  try {
+    r = await window.puter.ai.chat(messages, {model: PROVIDERS.puter.model, temperature: 0.8, max_tokens: 250, normalize: true});
+  } catch (e) {
+    const m = (e && e.error && e.error.message) || (e && e.message) || (typeof e === 'string' ? e : JSON.stringify(e));
+    throw new Error('Puter: ' + m);
+  }
+  let c = r && r.message ? r.message.content : (r && r.choices && r.choices[0] && r.choices[0].message ? r.choices[0].message.content : r);
+  if (Array.isArray(c)) c = c.map(x => (x && (x.text || x.content)) || '').join('');
+  return typeof c === 'string' ? c : String(c ?? '');
+}
 async function callOpenAI(messages) {
+  if (settings.provider === 'puter') return callPuter(messages);
   const prov = PROVIDERS[settings.provider];
   const body = {model: prov.model, temperature: 0.8, max_tokens: 250, messages};
   if (jsonModeOK) body.response_format = {type: 'json_object'};
@@ -980,6 +1003,9 @@ function setSeg(id, v) {
   if (id === '#chaosSeg') $('#chaosDesc').textContent = CHAOS[v].desc;
   if (id === '#provSeg') {
     const prov = PROVIDERS[v];
+    $('#provNote').textContent = prov.note;
+    $('#keyField').style.display = prov.noKey ? 'none' : '';
+    if (prov.noKey) return;
     $('#keyLabel').textContent = prov.label;
     $('#keyInput').placeholder = prov.placeholder;
     $('#keyInput').value = settings.keys[v] || '';
@@ -992,12 +1018,15 @@ document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e
 }));
 
 $('#startBtn').onclick = () => {
-  const key = $('#keyInput').value.trim();
-  if (!key) { $('#keyInput').focus(); $('#keyInput').style.outline = '2px solid var(--danger)'; return; }
+  const noKey = PROVIDERS[segVal('#provSeg')].noKey;
+  const key = noKey ? '' : $('#keyInput').value.trim();
+  if (!key && !noKey) { $('#keyInput').focus(); $('#keyInput').style.outline = '2px solid var(--danger)'; return; }
   $('#keyInput').style.outline = '';
-  settings.provider = segVal('#provSeg'); settings.keys[settings.provider] = key;
+  settings.provider = segVal('#provSeg');
+  if (!noKey) settings.keys[settings.provider] = key;
   settings.color = segVal('#colorSeg'); settings.chaos = segVal('#chaosSeg');
-  store.set('provider', settings.provider); store.set('key_' + settings.provider, key);
+  store.set('provider', settings.provider);
+  if (!noKey) store.set('key_' + settings.provider, key);
   store.set('color', settings.color); store.set('chaos', settings.chaos);
   jsonModeOK = true;
   $('#modal').classList.remove('show');
@@ -1037,12 +1066,15 @@ $('#talkForm').addEventListener('submit', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (sel !== null && S) { sel = null; renderSquares(); } } });
 
-// Show a starting position behind the setup dialog
-S = newState(settings.color === 'b' ? 'b' : 'w');
-buildBoard(); render();
-S = null;
-$('#status').textContent = 'Set up a game to begin.';
-openModal();
+// Jump straight into a game. The setup dialog only appears if a key is still needed.
+if (settings.key) startGame();
+else {
+  S = newState(settings.color === 'b' ? 'b' : 'w');
+  buildBoard(); render();
+  S = null;
+  $('#status').textContent = 'Set up a game to begin.';
+  openModal();
+}
 </script>
 </body>
 </html>
