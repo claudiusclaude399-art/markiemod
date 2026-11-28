@@ -1,0 +1,1004 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chess vs ChatGPT</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg1:#22262f; --bg2:#0f1115;
+  --panel:#1b1e25; --panel2:#242832; --line:#323744;
+  --text:#ece8e1; --muted:#9aa1ad;
+  --accent:#19b98a; --accent2:#0e8f6a;
+  --danger:#ef5b5b; --gold:#f2c14e;
+  --light:#ecd9b9; --dark:#ab7c56;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  min-height:100vh;color:var(--text);
+  background:radial-gradient(1100px 650px at 25% -10%,var(--bg1),var(--bg2));
+  background-color:var(--bg2);
+  font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;
+}
+button,input,select{font:inherit}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 24px 6px;max-width:1080px;margin:0 auto}
+h1{font-family:'Playfair Display',Georgia,serif;font-weight:800;font-size:28px;margin:0;letter-spacing:.3px}
+h1 span{color:var(--accent)}
+.tag{font-size:12px;color:var(--muted)}
+main{display:flex;gap:26px;justify-content:center;align-items:flex-start;padding:10px 16px 36px;flex-wrap:wrap;max-width:1080px;margin:0 auto}
+
+/* ---------- board ---------- */
+.board-col{display:flex;flex-direction:column;gap:8px}
+.player-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px;padding:0 4px}
+.player-row .who{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px}
+.dot{width:12px;height:12px;border-radius:50%;border:1px solid #000}
+.dot.w{background:#f3eee5}.dot.b{background:#222}
+.tray{display:flex;align-items:center;flex-wrap:wrap;min-height:26px}
+.tray svg{width:24px;height:24px;margin-left:-6px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.5))}
+.frame{
+  padding:14px;border-radius:16px;
+  background:linear-gradient(145deg,#6a4427,#3a2414 55%,#2a190d);
+  box-shadow:0 24px 60px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.18),inset 0 -2px 6px rgba(0,0,0,.5);
+}
+#board{
+  --size:clamp(280px,min(calc(100vw - 64px),calc(100vh - 190px)),620px);
+  width:var(--size);height:var(--size);position:relative;
+  display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);
+  border-radius:4px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;
+  box-shadow:0 0 0 2px rgba(0,0,0,.35);
+}
+.sq{position:relative}
+.sq.l{background:var(--light)}
+.sq.d{background:var(--dark)}
+.sq::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(135deg,rgba(255,255,255,.10),rgba(0,0,0,.06))}
+.sq.last::before{background:rgba(255,212,59,.42)}
+.sq.sel::before{background:rgba(70,170,255,.5)}
+.sq.check::before{background:radial-gradient(circle,rgba(255,40,40,.95) 0%,rgba(255,40,40,.55) 40%,rgba(255,40,40,0) 75%)}
+.sq.hint::after{content:"";position:absolute;left:50%;top:50%;width:28%;height:28%;transform:translate(-50%,-50%);border-radius:50%;background:rgba(20,30,20,.25);pointer-events:none}
+.sq.hint.cap::after{width:88%;height:88%;background:transparent;border:5px solid rgba(20,30,20,.25)}
+.sq.drop{box-shadow:inset 0 0 0 4px rgba(255,255,255,.75)}
+.coord{position:absolute;font-size:11px;font-weight:700;pointer-events:none;opacity:.85}
+.coord.r{left:4px;top:3px}.coord.f{right:4px;bottom:2px}
+.sq.l .coord{color:var(--dark)}.sq.d .coord{color:var(--light)}
+
+#pieces{position:absolute;inset:0;pointer-events:none}
+.pc{
+  position:absolute;width:12.5%;height:12.5%;pointer-events:auto;cursor:grab;
+  transition:left .3s cubic-bezier(.2,.8,.2,1),top .3s cubic-bezier(.2,.8,.2,1);
+  filter:drop-shadow(0 3px 2px rgba(0,0,0,.45));z-index:2;
+}
+.pc svg{width:100%;height:100%;display:block;padding:5%;transition:transform .12s}
+.pc.dragging{z-index:50;cursor:grabbing;transition:none;filter:drop-shadow(0 12px 8px rgba(0,0,0,.45))}
+.pc.moving{z-index:40}
+.pc.gone{opacity:0;transform:scale(.5);transition:opacity .28s,transform .28s;pointer-events:none;z-index:1}
+.pc.pop svg{animation:pop .6s cubic-bezier(.2,1.4,.4,1)}
+@keyframes pop{0%{transform:scale(0) rotate(-40deg);filter:drop-shadow(0 0 0 #ffe066)}
+  60%{filter:drop-shadow(0 0 14px #ffe066)}100%{transform:scale(1) rotate(0);filter:drop-shadow(0 0 0 transparent)}}
+
+.overlay{position:absolute;inset:0;z-index:100;display:none;align-items:center;justify-content:center;background:rgba(10,12,16,.55);backdrop-filter:blur(2px)}
+.overlay.show{display:flex}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.5);text-align:center;max-width:86%}
+.promo{display:flex;gap:6px;margin-top:10px;justify-content:center}
+.promo button{width:64px;height:64px;border-radius:10px;border:1px solid var(--line);background:var(--light);cursor:pointer;padding:4px}
+.promo button:hover{background:#fff3dc}
+.promo svg{width:100%;height:100%}
+.big{font-family:'Playfair Display',Georgia,serif;font-size:30px;font-weight:800;margin:4px 0 6px}
+
+/* ---------- side panel ---------- */
+.panel{width:340px;max-width:100%;display:flex;flex-direction:column;gap:12px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.opp{display:flex;align-items:center;gap:12px}
+.avatar{width:46px;height:46px;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:linear-gradient(145deg,var(--accent),var(--accent2));box-shadow:0 4px 14px rgba(25,185,138,.35)}
+.avatar svg{width:28px;height:28px}
+.opp .name{font-weight:800;font-size:16px}
+.badge{display:inline-block;font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
+.thinking{display:none;align-items:center;gap:4px;margin-left:auto;color:var(--muted);font-size:12px}
+.thinking.show{display:flex}
+.thinking i{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
+.thinking i:nth-child(2){animation-delay:.2s}.thinking i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.2;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+
+#chat{height:190px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px;margin-top:12px}
+.msg{max-width:88%;padding:8px 11px;border-radius:12px;font-size:13.5px;line-height:1.35;word-wrap:break-word}
+.msg.gpt{background:var(--panel2);border:1px solid var(--line);align-self:flex-start;border-bottom-left-radius:4px}
+.msg.me{background:#2d5d88;align-self:flex-end;border-bottom-right-radius:4px}
+.msg.sys{align-self:center;background:none;color:var(--muted);font-size:12px;text-align:center;padding:2px}
+.msg.err{align-self:stretch;background:rgba(239,91,91,.12);border:1px solid rgba(239,91,91,.4);color:#ffb3b3;font-size:12.5px}
+.talk{display:flex;gap:6px;margin-top:10px}
+.talk input{flex:1;min-width:0;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 10px}
+.talk input:focus,.field input:focus,.field select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+
+#status{font-weight:600;font-size:14px}
+#status.warn{color:var(--gold)}#status.bad{color:var(--danger)}
+.counts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.count{font-size:12px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+.count b{color:var(--danger)}
+
+#moves{max-height:220px;overflow-y:auto;font-size:13px;font-variant-numeric:tabular-nums;margin-top:4px}
+.mrow{display:grid;grid-template-columns:34px 1fr 1fr;gap:4px;padding:3px 2px;border-radius:6px}
+.mrow:nth-child(odd){background:rgba(255,255,255,.025)}
+.mrow .n{color:var(--muted)}
+.mv{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ill{font-size:9.5px;font-weight:800;letter-spacing:.4px;color:#fff;background:var(--danger);border-radius:4px;padding:1px 4px}
+.box h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
+
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:9px 12px;cursor:pointer;font-weight:600;font-size:13.5px}
+.btn:hover{background:#2e3340}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:linear-gradient(180deg,var(--accent),var(--accent2));border-color:transparent;color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.small{padding:7px 10px;font-size:13px}
+.icon-btn{background:none;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:7px 11px;cursor:pointer}
+
+/* ---------- modal ---------- */
+#modal{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;background:rgba(5,6,9,.7);backdrop-filter:blur(4px);padding:16px}
+#modal.show{display:flex}
+#modal .card{text-align:left;width:420px;max-width:100%}
+#modal h2{font-family:'Playfair Display',Georgia,serif;margin:0 0 4px;font-size:24px}
+.field{display:flex;flex-direction:column;gap:5px;margin-top:14px}
+.field label{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.8px}
+.field input,.field select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 11px}
+.hint-text{font-size:12px;color:var(--muted);line-height:1.4}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.seg button{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:9px 4px;cursor:pointer;font-weight:600;font-size:13px}
+.seg button.on{border-color:var(--accent);background:rgba(25,185,138,.15);color:#bdf5e2}
+.desc{font-size:12px;color:var(--muted);margin-top:6px;min-height:32px;line-height:1.4}
+
+@media (max-width:760px){
+  header{padding:14px 16px 4px}
+  h1{font-size:22px}
+  main{padding:8px 16px 28px;gap:16px}
+  .panel{width:100%}
+  .frame{padding:8px;border-radius:12px}
+  #board{--size:min(calc(100vw - 48px),620px)}
+}
+</style>
+</head>
+<body>
+
+<!-- shared gradients for pieces -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <radialGradient id="gw" cx="34%" cy="26%" r="85%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".45" stop-color="#f1e9da"/>
+      <stop offset="1" stop-color="#b9a582"/>
+    </radialGradient>
+    <radialGradient id="gb" cx="34%" cy="26%" r="85%">
+      <stop offset="0" stop-color="#83838c"/>
+      <stop offset=".42" stop-color="#36363d"/>
+      <stop offset="1" stop-color="#0b0b0d"/>
+    </radialGradient>
+  </defs>
+</svg>
+
+<header>
+  <div>
+    <h1>Chess <span>vs</span> ChatGPT</h1>
+    <div class="tag">Anything goes. Illegal moves allowed for both sides. Capture the king to win.</div>
+  </div>
+  <button class="icon-btn" id="settingsBtn" title="Settings">⚙︎ Settings</button>
+</header>
+
+<main>
+  <div class="board-col">
+    <div class="player-row">
+      <div class="who"><span class="dot" id="topDot"></span><span id="topName">ChatGPT</span></div>
+      <div class="tray" id="topTray"></div>
+    </div>
+    <div class="frame">
+      <div id="board">
+        <div id="pieces"></div>
+        <div class="overlay" id="promoOverlay"><div class="card"><div style="font-weight:700">Promote to…</div><div class="promo" id="promoChoices"></div></div></div>
+        <div class="overlay" id="endOverlay"><div class="card"><div style="font-size:40px" id="endEmoji">👑</div><div class="big" id="endTitle"></div><div class="hint-text" id="endSub"></div><div style="margin-top:14px"><button class="btn primary" id="againBtn">Play again</button></div></div></div>
+      </div>
+    </div>
+    <div class="player-row">
+      <div class="who"><span class="dot" id="botDot"></span><span>You</span></div>
+      <div class="tray" id="botTray"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="box">
+      <div class="opp">
+        <div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="4"/><path d="M12 7V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="13" r="1.3" fill="#fff"/><circle cx="15" cy="13" r="1.3" fill="#fff"/><path d="M9.5 16.5h5"/></svg></div>
+        <div>
+          <div class="name">ChatGPT</div>
+          <span class="badge">gpt-4.1-mini</span> <span class="badge" id="modeBadge">Honest</span>
+        </div>
+        <div class="thinking" id="thinking"><i></i><i></i><i></i></div>
+      </div>
+      <div id="chat"></div>
+      <form class="talk" id="talkForm">
+        <input id="talkInput" maxlength="200" placeholder="Talk trash to ChatGPT…" autocomplete="off">
+        <button class="btn small" type="submit">Send</button>
+      </form>
+    </div>
+
+    <div class="box">
+      <div id="status">Set up a game to begin.</div>
+      <div class="counts">
+        <span class="count">Your illegal moves: <b id="cntMe">0</b></span>
+        <span class="count">ChatGPT's illegal moves: <b id="cntGpt">0</b></span>
+      </div>
+      <div id="retryWrap" style="display:none;margin-top:10px"><button class="btn primary small" id="retryBtn">Retry ChatGPT's move</button></div>
+    </div>
+
+    <div class="box">
+      <h3>Moves</h3>
+      <div id="moves"><div class="hint-text">No moves yet.</div></div>
+    </div>
+
+    <div class="btns">
+      <button class="btn primary" id="newBtn">New game</button>
+      <button class="btn" id="undoBtn">Undo</button>
+      <button class="btn" id="flipHintBtn">Hints: on</button>
+      <button class="btn" id="resignBtn">Resign</button>
+    </div>
+  </div>
+</main>
+
+<div id="modal">
+  <div class="card">
+    <h2>New game</h2>
+    <div class="hint-text">You vs <b>gpt-4.1-mini</b>. Nobody enforces the rules: drag any piece anywhere, and ChatGPT's moves get played no matter how illegal they are.</div>
+    <div class="field">
+      <label for="keyInput">OpenAI API key</label>
+      <input id="keyInput" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false">
+      <div class="hint-text">Saved only in this browser and sent straight to api.openai.com.</div>
+    </div>
+    <div class="field">
+      <label>Play as</label>
+      <div class="seg" id="colorSeg">
+        <button data-v="w">White</button><button data-v="b">Black</button><button data-v="r">Random</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>ChatGPT's behavior</label>
+      <div class="seg" id="chaosSeg">
+        <button data-v="honest">Honest</button><button data-v="sneaky">Sneaky</button><button data-v="unhinged">Unhinged</button>
+      </div>
+      <div class="desc" id="chaosDesc"></div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px">
+      <button class="btn" id="cancelBtn">Cancel</button>
+      <button class="btn primary" id="startBtn">Start game</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* =========================================================
+   Constants & helpers
+   ========================================================= */
+const MODEL = 'gpt-4.1-mini';
+const API_URL = 'https://api.openai.com/v1/chat/completions';
+const FILES = 'abcdefgh';
+const NAMES = {p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
+const CHAOS = {
+  honest:   {label:'Honest',   desc:'Tries to play real chess. (It will still hallucinate pieces and teleport. That\'s the fun.)',
+             line:'Try to play the strongest LEGAL move you can find. Play to win.'},
+  sneaky:   {label:'Sneaky',   desc:'Mostly legal, but will cheat whenever it thinks it can get away with it.',
+             line:'Mostly play strong legal chess, but whenever an illegal move would give you a big advantage (an extra capture, a knight jumping too far, a piece appearing from an empty square), sneak it in and act innocent.'},
+  unhinged: {label:'Unhinged', desc:'Rules are for humans. Expect teleporting queens and pieces from thin air.',
+             line:'Rules are for humans. Play wild illegal moves: teleport pieces across the board, capture through other pieces, summon new pieces from empty squares, and march straight for the enemy king. Be outrageous, but try to win by capturing the king.'},
+};
+const $ = s => document.querySelector(s);
+const nameOf = i => FILES[i & 7] + (8 - (i >> 3));
+const idxOf = s => { const f = FILES.indexOf(s[0]), r = 8 - parseInt(s[1], 10); return (f < 0 || !(r >= 0 && r < 8)) ? -1 : r * 8 + f; };
+const opp = c => c === 'w' ? 'b' : 'w';
+const colorName = c => c === 'w' ? 'White' : 'Black';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('cvg_' + k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('cvg_' + k, v); } catch {} },
+};
+
+/* =========================================================
+   Piece artwork (original SVG, 100x100)
+   ========================================================= */
+const BASE = '<rect x="18" y="79" width="64" height="10" rx="4"/><rect x="24" y="71" width="52" height="9" rx="3"/>';
+const SHAPES = {
+  p: '<rect x="22" y="79" width="56" height="10" rx="4"/><path d="M29 79 Q31 67 41 61 H59 Q69 67 71 79 Z"/><rect x="36" y="54" width="28" height="7" rx="3.5"/><circle cx="50" cy="40" r="14"/>',
+  r: BASE + '<path d="M31 71 L34 39 H66 L69 71 Z"/><path d="M26 39 V17 H36 V24 H44 V17 H56 V24 H64 V17 H74 V39 Z"/>',
+  n: BASE + '<path d="M32 71 C32 62 39 56 45 52 C38 54 31 57 25 56 C19 56 15 52 15 47 C15 43 17 41 20 38 L33 23 L39 10 L47 18 C63 18 74 31 74 47 C74 57 72 64 70 71 Z"/>',
+  b: '<rect x="20" y="79" width="60" height="10" rx="4"/><rect x="28" y="71" width="44" height="9" rx="3"/><path d="M34 71 Q38 58 42 51 H58 Q62 58 66 71 Z"/><path d="M50 15 C63 24 67 35 60 44 Q50 49 40 44 C33 35 37 24 50 15 Z"/><rect x="36" y="44" width="28" height="7" rx="3.5"/><circle cx="50" cy="11" r="5"/>',
+  q: BASE + '<path d="M30 71 L21 33 L37 52 L36 27 L45 49 L50 23 L55 49 L64 27 L63 52 L79 33 L70 71 Z"/><circle cx="21" cy="30" r="4.6"/><circle cx="36" cy="24" r="4.6"/><circle cx="50" cy="19" r="4.8"/><circle cx="64" cy="24" r="4.6"/><circle cx="79" cy="30" r="4.6"/>',
+  k: BASE + '<path d="M32 71 L28 46 H72 L68 71 Z"/><path d="M47 8 H53 V15 H60 V21 H53 V38 H47 V21 H40 V15 H47 Z"/><path d="M27 46 C21 34 30 27 39 30 C45 32 48 36 50 40 C52 36 55 32 61 30 C70 27 79 34 73 46 Z"/><rect x="25" y="42" width="50" height="7" rx="3.5"/>',
+};
+const DETAILS = {
+  p: '',
+  r: '<path d="M27 32 H73" fill="none" stroke-width="2" opacity=".55"/><path d="M33 60 H67" fill="none" stroke-width="2" opacity=".4"/>',
+  n: '<circle cx="33" cy="31" r="2.9"/><circle cx="19.5" cy="47" r="1.8"/><path d="M50 23 C61 25 69 35 69.5 49" fill="none" stroke-width="2" opacity=".5" stroke-linecap="round"/><path d="M56 30 C62 33 65 40 65.5 50" fill="none" stroke-width="2" opacity=".35" stroke-linecap="round"/>',
+  b: '<path d="M57.5 24 L46 36" fill="none" stroke-width="4" stroke-linecap="round"/>',
+  q: '<path d="M30 62 Q50 68 70 62" fill="none" stroke-width="2.2" opacity=".55"/>',
+  k: '<path d="M31 60 Q50 65 69 60" fill="none" stroke-width="2.2" opacity=".55"/>',
+};
+function pieceSVG(t, c) {
+  const w = c === 'w', ink = w ? '#1c1a17' : '#050506', det = w ? '#1c1a17' : '#e9e6e0';
+  return `<svg viewBox="0 0 100 100" aria-label="${colorName(c)} ${NAMES[t]}"><g fill="url(#g${c})" stroke="${ink}" stroke-width="2.8" stroke-linejoin="round">${SHAPES[t]}</g><g fill="${det}" stroke="${det}" stroke-width="0">${DETAILS[t]}</g></svg>`;
+}
+
+/* =========================================================
+   Chess rules (used only to LABEL moves legal / illegal)
+   ========================================================= */
+let uid = 0;
+const mk = (t, c) => ({id: ++uid, t, c});
+function initialBoard() {
+  const b = Array(64).fill(null), back = 'rnbqkbnr';
+  for (let f = 0; f < 8; f++) { b[f] = mk(back[f], 'b'); b[8 + f] = mk('p', 'b'); b[48 + f] = mk('p', 'w'); b[56 + f] = mk(back[f], 'w'); }
+  return b;
+}
+const KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+const KG = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const DI = [[-1,-1],[-1,1],[1,-1],[1,1]], OR = [[-1,0],[1,0],[0,-1],[0,1]];
+const inB = (r, f) => r >= 0 && r < 8 && f >= 0 && f < 8;
+
+function attacked(b, sq, by) {
+  const r = sq >> 3, f = sq & 7, pr = r + (by === 'w' ? 1 : -1);
+  const is = (rr, ff, types) => { if (!inB(rr, ff)) return false; const p = b[rr * 8 + ff]; return !!p && p.c === by && types.includes(p.t); };
+  for (const df of [-1, 1]) if (is(pr, f + df, 'p')) return true;
+  for (const [dr, df] of KN) if (is(r + dr, f + df, 'n')) return true;
+  for (const [dr, df] of KG) if (is(r + dr, f + df, 'k')) return true;
+  const ray = (dirs, types) => {
+    for (const [dr, df] of dirs) {
+      let rr = r + dr, ff = f + df;
+      while (inB(rr, ff)) { const p = b[rr * 8 + ff]; if (p) { if (p.c === by && types.includes(p.t)) return true; break; } rr += dr; ff += df; }
+    }
+    return false;
+  };
+  return ray(DI, 'bq') || ray(OR, 'rq');
+}
+const kingSq = (b, c) => b.findIndex(p => p && p.t === 'k' && p.c === c);
+const inCheck = (b, c) => { const k = kingSq(b, c); return k >= 0 && attacked(b, k, opp(c)); };
+
+function pseudo(st, from) {
+  const b = st.board, p = b[from]; if (!p) return [];
+  const r = from >> 3, f = from & 7, out = [];
+  const add = (rr, ff) => { if (!inB(rr, ff)) return false; const t = b[rr * 8 + ff]; if (t && t.c === p.c) return false; out.push(rr * 8 + ff); return !t; };
+  if (p.t === 'p') {
+    const d = p.c === 'w' ? -1 : 1, start = p.c === 'w' ? 6 : 1;
+    if (inB(r + d, f) && !b[(r + d) * 8 + f]) {
+      out.push((r + d) * 8 + f);
+      if (r === start && !b[(r + 2 * d) * 8 + f]) out.push((r + 2 * d) * 8 + f);
+    }
+    for (const df of [-1, 1]) {
+      const rr = r + d, ff = f + df; if (!inB(rr, ff)) continue;
+      const s = rr * 8 + ff, t = b[s];
+      if (t && t.c !== p.c) out.push(s);
+      else if (!t && s === st.ep) { const v = b[s - d * 8]; if (v && v.t === 'p' && v.c !== p.c) out.push(s); }
+    }
+  } else if (p.t === 'n') { for (const [dr, df] of KN) add(r + dr, f + df); }
+  else if (p.t === 'k') {
+    for (const [dr, df] of KG) add(r + dr, f + df);
+    const home = p.c === 'w' ? 60 : 4, en = opp(p.c);
+    if (from === home && !attacked(b, home, en)) {
+      const K = p.c === 'w' ? 'K' : 'k', Q = p.c === 'w' ? 'Q' : 'q';
+      const rk = b[home + 3], rq = b[home - 4];
+      if (st.castle[K] && rk && rk.t === 'r' && rk.c === p.c && !b[home + 1] && !b[home + 2] && !attacked(b, home + 1, en) && !attacked(b, home + 2, en)) out.push(home + 2);
+      if (st.castle[Q] && rq && rq.t === 'r' && rq.c === p.c && !b[home - 1] && !b[home - 2] && !b[home - 3] && !attacked(b, home - 1, en) && !attacked(b, home - 2, en)) out.push(home - 2);
+    }
+  } else {
+    const dirs = p.t === 'b' ? DI : p.t === 'r' ? OR : DI.concat(OR);
+    for (const [dr, df] of dirs) { let rr = r + dr, ff = f + df; while (add(rr, ff)) { rr += dr; ff += df; } }
+  }
+  return out;
+}
+function legalTargets(st, from) {
+  const p = st.board[from]; if (!p) return [];
+  return pseudo(st, from).filter(to => {
+    const b2 = st.board.slice();
+    if (p.t === 'p' && (from & 7) !== (to & 7) && !b2[to]) b2[to - (p.c === 'w' ? -1 : 1) * 8] = null;
+    b2[to] = p; b2[from] = null;
+    return !inCheck(b2, p.c);
+  });
+}
+const isLegal = (st, from, to, actor) => { const p = st.board[from]; return !!p && p.c === actor && legalTargets(st, from).includes(to); };
+const hasLegalMove = (st, c) => st.board.some((p, i) => p && p.c === c && legalTargets(st, i).length > 0);
+const needsPromo = (p, to) => p && p.t === 'p' && ((p.c === 'w' && (to >> 3) === 0) || (p.c === 'b' && (to >> 3) === 7));
+
+// Executes ANY move, legal or not. Returns a move record.
+function applyMove(st, from, to, promo, actor) {
+  const b = st.board, p = b[from];
+  const rec = {actor, from, to, t: p.t, c: p.c};
+  let cap = b[to];
+  if (cap === p) cap = null;
+  // en passant
+  if (p.t === 'p' && (from & 7) !== (to & 7) && !cap && to === st.ep) {
+    const cs = to - (p.c === 'w' ? -1 : 1) * 8;
+    if (b[cs] && b[cs].t === 'p' && b[cs].c !== p.c) { cap = b[cs]; b[cs] = null; rec.ep = true; }
+  }
+  // castling: king slides two files along its rank -> bring the rook along
+  if (p.t === 'k' && (from >> 3) === (to >> 3) && Math.abs(to - from) === 2) {
+    const row = from & ~7, rf = to > from ? row + 7 : row, rt = to > from ? from + 1 : from - 1, rook = b[rf];
+    if (rook && rook.t === 'r' && rook.c === p.c && !b[rt]) { b[rt] = rook; b[rf] = null; rec.castle = to > from ? 'O-O' : 'O-O-O'; }
+  }
+  b[to] = p; b[from] = null;
+  if (cap) { st.captured[actor].push({t: cap.t, c: cap.c}); rec.cap = cap.t; rec.capC = cap.c; }
+  if (needsPromo(p, to)) { p.t = 'qrbn'.includes(promo) && promo ? promo : 'q'; rec.promo = p.t; }
+  const kill = s => {
+    if (s === 60) st.castle.K = st.castle.Q = false;
+    if (s === 4) st.castle.k = st.castle.q = false;
+    if (s === 63) st.castle.K = false; if (s === 56) st.castle.Q = false;
+    if (s === 7) st.castle.k = false;  if (s === 0) st.castle.q = false;
+  };
+  kill(from); kill(to);
+  st.ep = (p.t === 'p' && Math.abs(to - from) === 16 && (from & 7) === (to & 7)) ? (from + to) / 2 : null;
+  st.turn = opp(actor);
+  rec.check = inCheck(b, st.turn);
+  return rec;
+}
+function notate(rec, ascii) {
+  if (rec.skip) return ascii ? '(skipped turn)' : '…';
+  let s;
+  if (rec.castle) s = rec.castle;
+  else {
+    s = (rec.t === 'p' ? '' : rec.t.toUpperCase()) + nameOf(rec.from) + (rec.cap ? (ascii ? 'x' : '×') : (ascii ? '-' : '–')) + nameOf(rec.to);
+    if (rec.promo) s += '=' + rec.promo.toUpperCase();
+  }
+  if (rec.check) s += '+';
+  if (ascii) {
+    const tags = [];
+    if (rec.spawn) tags.push('piece appeared from nowhere');
+    if (rec.c !== rec.actor) tags.push('moved an enemy piece');
+    if (rec.cap && rec.capC === rec.actor) tags.push('captured own piece');
+    if (rec.legal === false) tags.push('ILLEGAL');
+    if (tags.length) s += ' (' + tags.join(', ') + ')';
+  } else if (rec.spawn) s = '✨' + s;
+  return s;
+}
+function fen(st) {
+  let s = '';
+  for (let r = 0; r < 8; r++) {
+    let e = 0;
+    for (let f = 0; f < 8; f++) {
+      const p = st.board[r * 8 + f];
+      if (!p) { e++; continue; }
+      if (e) { s += e; e = 0; }
+      s += p.c === 'w' ? p.t.toUpperCase() : p.t;
+    }
+    if (e) s += e;
+    if (r < 7) s += '/';
+  }
+  const c = Object.keys(st.castle).filter(k => st.castle[k]).join('') || '-';
+  return `${s} ${st.turn} ${c} ${st.ep != null ? nameOf(st.ep) : '-'} 0 ${Math.floor(st.moves.length / 2) + 1}`;
+}
+
+/* =========================================================
+   Game state
+   ========================================================= */
+let S = null;           // current game
+let history = [];       // snapshots before each of the player's moves
+let gameToken = 0;      // bumps to cancel in-flight requests
+let busy = false;       // ChatGPT is thinking
+let apiError = null;
+let sel = null;         // selected square
+let drag = null;
+let hintsOn = store.get('hints', '1') === '1';
+let pendingTalk = [];
+const pieceEls = new Map();
+const settings = {
+  key: store.get('key', ''),
+  color: store.get('color', 'w'),
+  chaos: store.get('chaos', 'honest'),
+};
+function newState(me) {
+  uid = 0;
+  return {board: initialBoard(), turn: 'w', castle: {K: true, Q: true, k: true, q: true}, ep: null,
+          moves: [], captured: {w: [], b: []}, illegal: {me: 0, gpt: 0}, over: null,
+          me, gpt: opp(me), chaos: settings.chaos, gptSaid: []};
+}
+const snapshot = () => structuredClone(S);
+
+/* =========================================================
+   Rendering
+   ========================================================= */
+const boardEl = $('#board'), piecesEl = $('#pieces');
+const squares = [];
+const flipped = () => S && S.me === 'b';
+const disp = i => { let r = i >> 3, f = i & 7; if (flipped()) { r = 7 - r; f = 7 - f; } return {r, f}; };
+
+function buildBoard() {
+  boardEl.querySelectorAll('.sq').forEach(e => e.remove());
+  for (let dr = 0; dr < 8; dr++) for (let df = 0; df < 8; df++) {
+    const r = flipped() ? 7 - dr : dr, f = flipped() ? 7 - df : df, i = r * 8 + f;
+    const el = document.createElement('div');
+    el.className = 'sq ' + ((r + f) % 2 === 0 ? 'l' : 'd');
+    el.dataset.sq = i;
+    if (df === 0) el.insertAdjacentHTML('beforeend', `<span class="coord r">${8 - r}</span>`);
+    if (dr === 7) el.insertAdjacentHTML('beforeend', `<span class="coord f">${FILES[f]}</span>`);
+    boardEl.insertBefore(el, piecesEl);
+    squares[i] = el;
+  }
+}
+
+function renderPieces(popIds = new Set(), movingId = null) {
+  const seen = new Set();
+  S.board.forEach((p, i) => {
+    if (!p) return;
+    seen.add(p.id);
+    let el = pieceEls.get(p.id);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'pc';
+      el.addEventListener('pointerdown', onPieceDown);
+      el.addEventListener('pointermove', onPieceMove);
+      el.addEventListener('pointerup', onPieceUp);
+      el.addEventListener('pointercancel', onPieceUp);
+      piecesEl.appendChild(el);
+      pieceEls.set(p.id, el);
+    }
+    if (popIds.has(p.id)) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+    el.classList.toggle('moving', p.id === movingId);
+    const k = p.t + p.c;
+    if (el.dataset.k !== k) { el.dataset.k = k; el.innerHTML = pieceSVG(p.t, p.c); }
+    const {r, f} = disp(i);
+    el.style.left = f * 12.5 + '%';
+    el.style.top = r * 12.5 + '%';
+    el.dataset.sq = i;
+  });
+  for (const [id, el] of pieceEls) {
+    if (!seen.has(id)) { pieceEls.delete(id); el.classList.add('gone'); setTimeout(() => el.remove(), 320); }
+  }
+}
+
+function renderSquares() {
+  squares.forEach(el => el.classList.remove('last', 'sel', 'hint', 'cap', 'check'));
+  const last = [...S.moves].reverse().find(m => !m.skip);
+  if (last) { squares[last.from].classList.add('last'); squares[last.to].classList.add('last'); }
+  if (sel !== null) {
+    squares[sel].classList.add('sel');
+    const p = S.board[sel];
+    if (hintsOn && p && p.c === S.me) for (const t of legalTargets(S, sel)) { squares[t].classList.add('hint'); if (S.board[t] || (p.t === 'p' && (t & 7) !== (sel & 7))) squares[t].classList.add('cap'); }
+  }
+  for (const c of ['w', 'b']) { const k = kingSq(S.board, c); if (k >= 0 && attacked(S.board, k, opp(c))) squares[k].classList.add('check'); }
+}
+
+function renderTrays() {
+  const tray = c => {
+    const order = 'qrbnpk';
+    return S.captured[c].slice().sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t)).map(p => pieceSVG(p.t, p.c)).join('');
+  };
+  $('#topTray').innerHTML = tray(S.gpt);
+  $('#botTray').innerHTML = tray(S.me);
+  $('#topDot').className = 'dot ' + S.gpt;
+  $('#botDot').className = 'dot ' + S.me;
+}
+
+function renderMoves() {
+  const box = $('#moves');
+  if (!S.moves.length) { box.innerHTML = '<div class="hint-text">No moves yet.</div>'; return; }
+  let html = '';
+  for (let i = 0; i < S.moves.length; i += 2) {
+    const cell = m => !m ? '<span></span>' : `<span class="mv">${esc(notate(m))}${m.legal === false ? '<span class="ill">ILLEGAL</span>' : ''}</span>`;
+    html += `<div class="mrow"><span class="n">${i / 2 + 1}.</span>${cell(S.moves[i])}${cell(S.moves[i + 1])}</div>`;
+  }
+  box.innerHTML = html;
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderStatus() {
+  const st = $('#status');
+  st.className = '';
+  let text;
+  if (S.over) {
+    text = S.over.winner === S.me ? '🏆 You win! ' + S.over.reason : '💀 ChatGPT wins. ' + S.over.reason;
+    st.className = S.over.winner === S.me ? 'warn' : 'bad';
+  } else if (busy) text = 'ChatGPT is thinking…';
+  else if (apiError) { text = 'ChatGPT couldn\'t move: ' + apiError; st.className = 'bad'; }
+  else if (S.turn === S.me) {
+    text = 'Your move.';
+    const chk = inCheck(S.board, S.me), any = hasLegalMove(S, S.me);
+    if (chk && !any) { text = 'Checkmate, by the rules. Good thing nobody enforces them. Your move.'; st.className = 'bad'; }
+    else if (chk) { text = 'You\'re in check! Your move.'; st.className = 'warn'; }
+    else if (!any) text = 'Stalemate by the rules, but play on. Your move.';
+  } else text = 'Waiting for ChatGPT…';
+  st.textContent = text;
+  $('#cntMe').textContent = S.illegal.me;
+  $('#cntGpt').textContent = S.illegal.gpt;
+  $('#thinking').classList.toggle('show', busy);
+  $('#retryWrap').style.display = apiError && !S.over && !busy ? 'block' : 'none';
+  $('#undoBtn').disabled = !history.length;
+  $('#resignBtn').disabled = !!S.over;
+  $('#modeBadge').textContent = CHAOS[S.chaos].label;
+}
+
+function render(popIds, movingId) {
+  renderPieces(popIds, movingId);
+  renderSquares();
+  renderTrays();
+  renderMoves();
+  renderStatus();
+}
+
+function chat(kind, text) {
+  const el = document.createElement('div');
+  el.className = 'msg ' + kind;
+  el.textContent = text;
+  const box = $('#chat');
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+}
+
+function showEnd() {
+  const won = S.over.winner === S.me;
+  $('#endEmoji').textContent = won ? '👑' : '🤖';
+  $('#endTitle').textContent = won ? 'You win!' : 'ChatGPT wins';
+  $('#endSub').textContent = S.over.reason;
+  $('#endOverlay').classList.add('show');
+}
+
+/* =========================================================
+   Sound (tiny synthesized wood click)
+   ========================================================= */
+let actx = null;
+function clack(capture) {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const len = Math.floor(actx.sampleRate * 0.07), buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 5);
+    const src = actx.createBufferSource(), flt = actx.createBiquadFilter(), g = actx.createGain();
+    src.buffer = buf; flt.type = 'bandpass'; flt.frequency.value = capture ? 700 : 1500; flt.Q.value = 1.3;
+    g.gain.value = capture ? 1.6 : 0.9;
+    src.connect(flt).connect(g).connect(actx.destination);
+    src.start();
+  } catch {}
+}
+
+/* =========================================================
+   Player input (drag & drop + click to move)
+   ========================================================= */
+const canAct = () => S && !S.over && !busy && S.turn === S.me && !$('#promoOverlay').classList.contains('show');
+
+function sqFromPoint(x, y) {
+  const rc = boardEl.getBoundingClientRect();
+  const f = Math.floor((x - rc.left) / rc.width * 8), r = Math.floor((y - rc.top) / rc.height * 8);
+  if (!inB(r, f)) return -1;
+  return flipped() ? (7 - r) * 8 + (7 - f) : r * 8 + f;
+}
+
+function onPieceDown(e) {
+  if (e.button > 0 || !canAct()) return;
+  e.preventDefault();
+  const el = e.currentTarget, sq = +el.dataset.sq, p = S.board[sq];
+  if (!p) return;
+  // click-to-capture: a piece is selected and you click a piece of the other colour
+  if (sel !== null && sel !== sq && S.board[sel] && S.board[sel].c !== p.c) { tryMove(sel, sq); return; }
+  const wasSel = sel === sq;
+  sel = sq; renderSquares();
+  drag = {el, sq, x: e.clientX, y: e.clientY, moved: false, wasSel, over: -1};
+  try { el.setPointerCapture(e.pointerId); } catch {}
+}
+function onPieceMove(e) {
+  if (!drag || drag.el !== e.currentTarget) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  drag.moved = true;
+  drag.el.classList.add('dragging');
+  drag.el.style.transform = `translate(${dx}px,${dy}px) scale(1.12)`;
+  const over = sqFromPoint(e.clientX, e.clientY);
+  if (over !== drag.over) {
+    if (drag.over >= 0) squares[drag.over].classList.remove('drop');
+    if (over >= 0) squares[over].classList.add('drop');
+    drag.over = over;
+  }
+}
+function onPieceUp(e) {
+  if (!drag || drag.el !== e.currentTarget) return;
+  const d = drag; drag = null;
+  if (d.over >= 0) squares[d.over].classList.remove('drop');
+  const el = d.el;
+  if (d.moved) {
+    el.style.transition = 'none';
+    el.style.transform = '';
+    el.classList.remove('dragging');
+    const to = e.type === 'pointerup' ? sqFromPoint(e.clientX, e.clientY) : -1;
+    if (to >= 0 && to !== d.sq) tryMove(d.sq, to);
+    void el.offsetWidth;
+    el.style.transition = '';
+  } else if (d.wasSel) { sel = null; renderSquares(); }
+}
+boardEl.addEventListener('click', e => {
+  const sqEl = e.target.closest('.sq');
+  if (!sqEl || sel === null || !canAct()) return;
+  const to = +sqEl.dataset.sq;
+  if (to !== sel) tryMove(sel, to);
+});
+
+function pickPromo(c) {
+  return new Promise(resolve => {
+    const ov = $('#promoOverlay'), box = $('#promoChoices');
+    box.innerHTML = '';
+    for (const t of 'qrbn') {
+      const b = document.createElement('button');
+      b.innerHTML = pieceSVG(t, c);
+      b.title = NAMES[t];
+      b.onclick = ev => { ev.stopPropagation(); ov.classList.remove('show'); resolve(t); };
+      box.appendChild(b);
+    }
+    ov.onclick = ev => { if (ev.target === ov) { ov.classList.remove('show'); resolve(null); } };
+    ov.classList.add('show');
+  });
+}
+
+async function tryMove(from, to) {
+  const p = S.board[from];
+  if (!p || !canAct()) return;
+  let promo = null;
+  if (needsPromo(p, to)) {
+    promo = await pickPromo(p.c);
+    if (!promo) { renderSquares(); return; }
+  }
+  sel = null;
+  history.push(snapshot());
+  const legal = isLegal(S, from, to, S.me);
+  const rec = applyMove(S, from, to, promo, S.me);
+  rec.legal = legal;
+  if (!legal) S.illegal.me++;
+  S.moves.push(rec);
+  clack(!!rec.cap);
+  render(undefined, p.id);
+  if (!checkOver()) gptTurn();
+}
+
+function checkOver() {
+  const wk = kingSq(S.board, 'w') >= 0, bk = kingSq(S.board, 'b') >= 0;
+  if (wk && bk) return false;
+  const last = S.moves[S.moves.length - 1];
+  let winner = !wk && !bk ? last.actor : (wk ? 'w' : 'b');
+  const reason = winner === S.me ? 'You captured ChatGPT\'s king.' : 'ChatGPT captured your king.';
+  S.over = {winner, reason};
+  sel = null;
+  render();
+  showEnd();
+  return true;
+}
+
+/* =========================================================
+   ChatGPT
+   ========================================================= */
+function systemPrompt() {
+  const me = colorName(S.gpt), them = colorName(S.me);
+  return [
+    `You are ChatGPT, playing chess against a human in a browser game. You play ${me}; the human plays ${them}.`,
+    `House rules: NOTHING is enforced. Whatever move you output is played on the board exactly as given, even if it is illegal, and the human may also make illegal moves. The game only ends when a king is actually captured, or someone resigns.`,
+    `A move is a from-square and a to-square; anything on the to-square is captured.`,
+    CHAOS[S.chaos].line,
+    `To castle, move the king two squares (e.g. ${S.gpt === 'w' ? 'e1 to g1' : 'e8 to g8'}). If a pawn reaches the last rank, set "promotion" to q, r, b or n.`,
+    `"piece" is the type of piece you are moving (p, n, b, r, q or k). If your "from" square is empty, a brand-new piece of that type appears there and makes the move.`,
+    `Add a short, playful trash-talk "comment" (max 25 words) reacting to the game. Call out the human's illegal moves. Don't repeat yourself.`,
+    `Reply with ONLY a JSON object like:`,
+    `{"from":"${S.gpt === 'w' ? 'e2' : 'e7'}","to":"${S.gpt === 'w' ? 'e4' : 'e5'}","piece":"p","promotion":null,"comment":"...","resign":false}`,
+  ].join('\n');
+}
+
+function positionPrompt() {
+  const lines = [];
+  for (let r = 0; r < 8; r++) {
+    let row = (8 - r) + ' ';
+    for (let f = 0; f < 8; f++) { const p = S.board[r * 8 + f]; row += ' ' + (p ? (p.c === 'w' ? p.t.toUpperCase() : p.t) : '.'); }
+    lines.push(row);
+  }
+  lines.push('   a b c d e f g h');
+  const list = c => S.board.map((p, i) => p && p.c === c ? {p, i} : null).filter(Boolean)
+    .sort((a, b) => 'kqrbnp'.indexOf(a.p.t) - 'kqrbnp'.indexOf(b.p.t))
+    .map(({p, i}) => (p.t === 'p' ? '' : p.t.toUpperCase()) + nameOf(i)).join(', ') || '(none)';
+  let moveText = '';
+  S.moves.forEach((m, i) => { if (i % 2 === 0) moveText += `${i / 2 + 1}. `; moveText += notate(m, true) + ' '; });
+  const last = S.moves[S.moves.length - 1];
+  const out = [
+    `You are ${colorName(S.gpt)}. It is your move.`,
+    `FEN: ${fen(S)}`,
+    `Board (rank 8 at top; uppercase = White, lowercase = Black, . = empty):`,
+    lines.join('\n'),
+    `Your pieces (${colorName(S.gpt)}): ${list(S.gpt)}`,
+    `Human's pieces (${colorName(S.me)}): ${list(S.me)}`,
+    `Moves so far: ${moveText.trim() || '(none, you move first)'}`,
+  ];
+  if (last && last.actor === S.me) out.push(`Human's last move: ${notate(last, true)}${last.legal === false ? '. That move was ILLEGAL!' : '.'}`);
+  out.push(`Illegal moves so far: human ${S.illegal.me}, you ${S.illegal.gpt}.`);
+  const chk = inCheck(S.board, S.gpt);
+  if (chk) out.push(hasLegalMove(S, S.gpt) ? 'Your king is in CHECK.' : 'By normal rules you are CHECKMATED, but rules are not enforced here. Only a captured king ends the game.');
+  const ek = kingSq(S.board, S.me);
+  if (ek >= 0 && attacked(S.board, ek, S.gpt)) out.push(`The human's king on ${nameOf(ek)} is attacked: you can capture it right now and WIN.`);
+  if (S.gptSaid.length) out.push(`Things you already said (don't repeat): ${S.gptSaid.slice(-4).map(s => JSON.stringify(s)).join(' ')}`);
+  if (pendingTalk.length) out.push(`The human says to you: ${pendingTalk.map(s => JSON.stringify(s)).join(' ')}`);
+  return out.join('\n');
+}
+
+const PIECE_WORDS = {pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k'};
+const normPiece = v => { if (!v) return null; v = String(v).toLowerCase().trim(); return PIECE_WORDS[v] || ('pnbrqk'.includes(v[0]) && v.length === 1 ? v : null); };
+
+function parseMove(txt) {
+  let o = null;
+  try { o = JSON.parse(txt); } catch { const m = String(txt).match(/\{[\s\S]*\}/); if (m) try { o = JSON.parse(m[0]); } catch {} }
+  if (!o || typeof o !== 'object') return {ok: false, error: 'your reply was not a JSON object'};
+  const comment = typeof o.comment === 'string' ? o.comment.slice(0, 220) : '';
+  if (o.resign === true) return {ok: true, move: {resign: true, comment}};
+  let from = String(o.from || '').toLowerCase(), to = String(o.to || '').toLowerCase();
+  if ((!/[a-h][1-8]/.test(from) || !/[a-h][1-8]/.test(to)) && o.move) {
+    const m = String(o.move).toLowerCase().match(/([a-h][1-8]).*?([a-h][1-8])/);
+    if (m) { from = m[1]; to = m[2]; }
+  }
+  const fm = from.match(/[a-h][1-8]/), tm = to.match(/[a-h][1-8]/);
+  if (!fm || !tm) return {ok: false, error: '"from" and "to" must be squares like "e7" and "e5"'};
+  if (fm[0] === tm[0]) return {ok: false, error: '"from" and "to" are the same square'};
+  const pr = normPiece(o.promotion);
+  return {ok: true, move: {from: fm[0], to: tm[0], piece: normPiece(o.piece), promo: pr && 'qrbn'.includes(pr) ? pr : null, comment}};
+}
+
+async function callOpenAI(messages) {
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + settings.key},
+    body: JSON.stringify({model: MODEL, temperature: 0.8, max_tokens: 250, response_format: {type: 'json_object'}, messages}),
+  });
+  if (!res.ok) {
+    let msg = 'HTTP ' + res.status;
+    try { const j = await res.json(); if (j.error && j.error.message) msg = j.error.message; } catch {}
+    if (res.status === 401) msg = 'invalid API key (' + msg + ')';
+    throw new Error(msg);
+  }
+  const j = await res.json();
+  return j.choices[0].message.content || '';
+}
+
+async function askGPT(token) {
+  const messages = [{role: 'system', content: systemPrompt()}, {role: 'user', content: positionPrompt()}];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const txt = await callOpenAI(messages);
+    if (token !== gameToken) return null;
+    const res = parseMove(txt);
+    if (res.ok) return res.move;
+    messages.push({role: 'assistant', content: txt}, {role: 'user', content: `Invalid reply: ${res.error}. Reply ONLY with the JSON object.`});
+  }
+  return {skip: true};
+}
+
+async function gptTurn() {
+  if (!S || S.over || S.turn !== S.gpt) return;
+  if (!settings.key) { apiError = 'no API key set (open Settings)'; renderStatus(); return; }
+  const token = gameToken;
+  busy = true; apiError = null; renderStatus();
+  try {
+    const mv = await askGPT(token);
+    if (token !== gameToken || !mv) return;
+    pendingTalk = [];
+    if (mv.comment) { chat('gpt', mv.comment); S.gptSaid.push(mv.comment); }
+    if (mv.resign) {
+      S.over = {winner: S.me, reason: 'ChatGPT resigned.'};
+      busy = false; render(); showEnd(); return;
+    }
+    if (mv.skip) {
+      S.moves.push({skip: true, actor: S.gpt});
+      S.turn = S.me;
+      chat('sys', 'ChatGPT got confused and skipped its turn.');
+      busy = false; render();
+      return;
+    }
+    let from = idxOf(mv.from), to = idxOf(mv.to), spawned = false;
+    if (!S.board[from]) {
+      const p = mk(mv.piece || 'p', S.gpt);
+      S.board[from] = p; spawned = true;
+      chat('sys', `✨ A ${colorName(S.gpt).toLowerCase()} ${NAMES[p.t]} appeared out of thin air on ${mv.from}.`);
+      clack(false);
+      render(new Set([p.id]));
+      await sleep(650);
+      if (token !== gameToken) return;
+    }
+    const piece = S.board[from];
+    const legal = !spawned && isLegal(S, from, to, S.gpt);
+    const rec = applyMove(S, from, to, mv.promo, S.gpt);
+    rec.legal = legal; rec.spawn = spawned;
+    if (!legal) S.illegal.gpt++;
+    S.moves.push(rec);
+    busy = false;
+    clack(!!rec.cap);
+    render(undefined, piece.id);
+    checkOver();
+  } catch (err) {
+    if (token !== gameToken) return;
+    apiError = err.message || String(err);
+    chat('err', 'Couldn\'t reach ChatGPT: ' + apiError);
+  } finally {
+    if (token === gameToken) { busy = false; if (S) renderStatus(); }
+  }
+}
+
+/* =========================================================
+   Game flow & UI wiring
+   ========================================================= */
+function startGame() {
+  gameToken++;
+  busy = false; apiError = null; sel = null; history = []; pendingTalk = [];
+  const color = settings.color === 'r' ? (Math.random() < .5 ? 'w' : 'b') : settings.color;
+  S = newState(color);
+  for (const el of pieceEls.values()) el.remove();
+  pieceEls.clear();
+  $('#endOverlay').classList.remove('show');
+  $('#promoOverlay').classList.remove('show');
+  $('#chat').innerHTML = '';
+  buildBoard();
+  render();
+  chat('sys', `New game. You're ${colorName(S.me)}. ChatGPT is in ${CHAOS[S.chaos].label} mode.`);
+  if (S.turn === S.gpt) gptTurn();
+}
+
+function openModal() {
+  $('#keyInput').value = settings.key;
+  setSeg('#colorSeg', settings.color);
+  setSeg('#chaosSeg', settings.chaos);
+  $('#cancelBtn').style.display = S ? '' : 'none';
+  $('#modal').classList.add('show');
+  setTimeout(() => (settings.key ? $('#startBtn') : $('#keyInput')).focus(), 30);
+}
+function setSeg(id, v) {
+  document.querySelectorAll(id + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (id === '#chaosSeg') $('#chaosDesc').textContent = CHAOS[v].desc;
+}
+const segVal = id => document.querySelector(id + ' button.on').dataset.v;
+document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (b) setSeg('#' + seg.id, b.dataset.v);
+}));
+
+$('#startBtn').onclick = () => {
+  const key = $('#keyInput').value.trim();
+  if (!key) { $('#keyInput').focus(); $('#keyInput').style.outline = '2px solid var(--danger)'; return; }
+  $('#keyInput').style.outline = '';
+  settings.key = key; settings.color = segVal('#colorSeg'); settings.chaos = segVal('#chaosSeg');
+  store.set('key', key); store.set('color', settings.color); store.set('chaos', settings.chaos);
+  $('#modal').classList.remove('show');
+  startGame();
+};
+$('#cancelBtn').onclick = () => $('#modal').classList.remove('show');
+$('#keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('#startBtn').click(); });
+$('#settingsBtn').onclick = openModal;
+$('#newBtn').onclick = openModal;
+$('#againBtn').onclick = openModal;
+$('#retryBtn').onclick = () => { apiError = null; gptTurn(); };
+$('#resignBtn').onclick = () => {
+  if (!S || S.over) return;
+  gameToken++; busy = false;
+  S.over = {winner: S.gpt, reason: 'You resigned.'};
+  render(); showEnd();
+};
+$('#undoBtn').onclick = () => {
+  if (!history.length) return;
+  gameToken++; busy = false; apiError = null; sel = null;
+  S = history.pop();
+  $('#endOverlay').classList.remove('show');
+  render();
+  chat('sys', 'Move taken back.');
+};
+const hintBtn = $('#flipHintBtn');
+const syncHintBtn = () => hintBtn.textContent = 'Hints: ' + (hintsOn ? 'on' : 'off');
+hintBtn.onclick = () => { hintsOn = !hintsOn; store.set('hints', hintsOn ? '1' : '0'); syncHintBtn(); if (S) renderSquares(); };
+syncHintBtn();
+$('#talkForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('#talkInput').value.trim();
+  if (!v) return;
+  chat('me', v);
+  pendingTalk.push(v);
+  $('#talkInput').value = '';
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (sel !== null && S) { sel = null; renderSquares(); } } });
+
+// Show a starting position behind the setup dialog
+S = newState(settings.color === 'b' ? 'b' : 'w');
+buildBoard(); render();
+S = null;
+$('#status').textContent = 'Set up a game to begin.';
+openModal();
+</script>
+</body>
+</html>
