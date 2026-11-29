@@ -49,8 +49,10 @@ public final class SampleBank {
     private record Held(String scope, Genre genre, int take, float gain, float pitch, float pan) {}
     private final Map<Integer, Held> held = new HashMap<>();
     private final Map<String, Integer> last = new HashMap<>();
-    /** Time of the previous press, per family (clicks/keys vs. scroll), for soft / hard clicks. */
+    /** Time of the previous press per family (clicks/keys vs. scroll), for hard clicks. */
     private final Map<String, Long> lastPress = new HashMap<>();
+    /** Time of the previous press of each single button / key, for soft clicks (spamming that one input). */
+    private final Map<Integer, Long> lastPressOf = new HashMap<>();
     private Genre lastGenre = Genre.NORMAL;
     private String lastScope = ALL;
 
@@ -218,6 +220,7 @@ public final class SampleBank {
         held.clear();
         last.clear();
         lastPress.clear();
+        lastPressOf.clear();
         ClickSoundsClient.LOG.info("Loaded {} pack '{}': {} ({} files)", device, pack, summary(), files[0]);
     }
 
@@ -344,13 +347,18 @@ public final class SampleBank {
         return ALL;
     }
 
-    /** Which genre a press right now should use, from the time since the previous press. */
-    private Genre pickGenre(String sc, long now) {
-        Long prev = lastPress.get(family(sc));
-        double gapMs = prev == null ? Double.MAX_VALUE : (now - prev) / 1e6;
+    /**
+     * Which genre a press right now should use. Soft: this same button / key was pressed again
+     * shortly before (spamming it), so fast typing across different keys stays normal. Hard: the
+     * first press on this device after a pause.
+     */
+    private Genre pickGenre(int id, String sc, long now) {
+        Long same = lastPressOf.get(id), any = lastPress.get(family(sc));
+        double sameMs = same == null ? Double.MAX_VALUE : (now - same) / 1e6;
+        double anyMs = any == null ? Double.MAX_VALUE : (now - any) / 1e6;
         Genre g = Genre.NORMAL;
-        if (ClickConfig.softClicks && gapMs < ClickConfig.softMs && size(sc, Genre.SOFT) > 0) g = Genre.SOFT;
-        else if (ClickConfig.hardClicks && gapMs > ClickConfig.hardMs && size(sc, Genre.HARD) > 0) g = Genre.HARD;
+        if (ClickConfig.softClicks && sameMs < ClickConfig.softMs && size(sc, Genre.SOFT) > 0) g = Genre.SOFT;
+        else if (ClickConfig.hardClicks && anyMs > ClickConfig.hardMs && size(sc, Genre.HARD) > 0) g = Genre.HARD;
         return playable(sc, g);
     }
 
@@ -393,8 +401,9 @@ public final class SampleBank {
     public void press(int id, String key, float volume, boolean variation, float pan) {
         long now = System.nanoTime();
         String sc = resolveScope(key);
-        Genre g = pickGenre(sc, now);
+        Genre g = pickGenre(id, sc, now);
         lastPress.put(family(sc), now);
+        lastPressOf.put(id, now);
         if (size(sc, g) == 0 || volume <= 0f) return;
         lastGenre = g;
         lastScope = sc;

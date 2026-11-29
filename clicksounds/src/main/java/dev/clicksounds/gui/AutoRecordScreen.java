@@ -77,7 +77,7 @@ public class AutoRecordScreen extends Screen {
     private final Map<Integer, Pending> heldMouse = new HashMap<>(), heldKeys = new HashMap<>();
     /** Every mark (press and release) so far, to know where the next sound begins. */
     private final List<Long> allMarks = new ArrayList<>();
-    private final Map<String, Long> lastPress = new HashMap<>();
+    private final Map<String, Long> lastPress = new HashMap<>(), lastPressOf = new HashMap<>();
     private final List<Long> lags = new ArrayList<>();
     private long lag = -1;
 
@@ -122,7 +122,7 @@ public class AutoRecordScreen extends Screen {
             sortBySpeed = !sortBySpeed;
             clearAndInit();
         }).dimensions(cx + 55, y, 100, 20).tooltip(Tooltip.of(Text.literal(sortBySpeed
-            ? "Fast presses (< " + ClickConfig.softMs + " ms apart) become soft clicks, presses after a pause (> "
+            ? "Spamming one key or button (< " + ClickConfig.softMs + " ms apart) gives soft clicks, presses after a pause (> "
                 + ClickConfig.hardMs + " ms) hard clicks, the rest normal clicks"
             : "Everything goes into normal clicks"))).build());
 
@@ -152,12 +152,14 @@ public class AutoRecordScreen extends Screen {
         return false;
     }
 
-    private Genre genreFor(String family) {
+    /** Same rule as playback: soft = this same input spammed, hard = first press on the device after a pause. */
+    private Genre genreFor(String family, String input) {
         long now = mic.now();
-        Long prev = lastPress.put(family, now);
+        Long any = lastPress.put(family, now), same = lastPressOf.put(input, now);
         if (!sortBySpeed) return Genre.NORMAL;
-        double gapMs = prev == null ? Double.MAX_VALUE : (now - prev) * 1000.0 / mic.rate();
-        return gapMs < ClickConfig.softMs ? Genre.SOFT : gapMs > ClickConfig.hardMs ? Genre.HARD : Genre.NORMAL;
+        double sameMs = same == null ? Double.MAX_VALUE : (now - same) * 1000.0 / mic.rate();
+        double anyMs = any == null ? Double.MAX_VALUE : (now - any) * 1000.0 / mic.rate();
+        return sameMs < ClickConfig.softMs ? Genre.SOFT : anyMs > ClickConfig.hardMs ? Genre.HARD : Genre.NORMAL;
     }
 
     private void onPress(boolean mouse, int id, String name) {
@@ -168,7 +170,7 @@ public class AutoRecordScreen extends Screen {
             case WASD -> name != null && "wasd".contains(name) && name.length() == 1 ? name : SampleBank.ALL;
             case TOGETHER -> SampleBank.ALL;
         };
-        Pending p = new Pending(mouse, false, id, sc, genreFor(mouse ? "mouse" : "keys"), mic.now());
+        Pending p = new Pending(mouse, false, id, sc, genreFor(mouse ? "mouse" : "keys", (mouse ? "m" : "k") + id), mic.now());
         pending.add(p);
         allMarks.add(p.press);
         (mouse ? heldMouse : heldKeys).put(id, p);
@@ -203,7 +205,7 @@ public class AutoRecordScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
         if (mic == null || paused || vertical == 0) return true;
-        Pending p = new Pending(true, true, -1, SampleBank.SCROLL, genreFor("scroll"), mic.now());
+        Pending p = new Pending(true, true, -1, SampleBank.SCROLL, genreFor("scroll", "scroll"), mic.now());
         p.released = true;
         pending.add(p);
         allMarks.add(p.press);

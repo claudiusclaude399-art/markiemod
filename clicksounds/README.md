@@ -47,9 +47,9 @@ release is caught and **sorted by itself**:
 - **into the right input:** each mouse button (Left, Right, Middle, side buttons), the scroll wheel,
   and W, A, S, D (other keys go into the shared "all keys" sounds). Change it with the buttons at the
   top: mouse buttons separate / together, keys each own / WASD own / together.
-- **into soft / normal / hard** by how fast you were going: presses closer than 120 ms apart are
-  soft clicks, the first press after a pause over 800 ms is a hard click, everything else a normal
-  click. That's the same rule playback uses (both times are set in Sound options). Turn
+- **into soft / normal / hard** by how fast you were going: spamming the same key or button
+  (pressed again within 120 ms) gives soft clicks, the first press after a pause over 800 ms is a
+  hard click, everything else a normal click. That's the same rule playback uses (both times are set in Sound options). Turn
   **Speed sort** off to put everything in normal clicks.
 
 A table shows every category filling up to 10 takes. Hit **Save** when you're happy: only the
@@ -163,11 +163,14 @@ can hear it. Turn it off for everything in the centre.
 
 How fast you click decides which genre plays:
 
-| Time since your previous click | Plays |
+| When | Plays |
 | --- | --- |
-| shorter than 120 ms (spam clicking) | **soft clicks** |
-| in between | normal **clicks** |
-| longer than 800 ms (first click after a pause) | **hard clicks** |
+| the **same** key or button was pressed less than 120 ms ago (spamming it) | **soft clicks** |
+| nothing on that mouse / keyboard was pressed for over 800 ms (first press after a pause) | **hard clicks** |
+| anything else | normal **clicks** |
+
+Soft clicks only come from spamming one input: typing fast across different keys, or pressing W
+then D, stays normal.
 
 Both thresholds can be changed, and soft and hard clicks can each be switched off, in
 **Sound options...**. A pack without soft or hard clicks just uses its normal clicks. When recording

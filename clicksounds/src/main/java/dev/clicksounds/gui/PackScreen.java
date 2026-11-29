@@ -253,10 +253,10 @@ public class PackScreen extends Screen {
             sub = SampleBank.keyLabel(scope) + " has no own sounds yet, so it uses the " + (mouse ? "All buttons" : "All keys") + " sounds";
         else {
             sub = genre.description;
-            if (genre == Genre.SOFT) sub += " (< " + ClickConfig.softMs + " ms apart)" + (ClickConfig.softClicks ? "" : ", OFF");
+            if (genre == Genre.SOFT) sub += " (< " + ClickConfig.softMs + " ms between presses)" + (ClickConfig.softClicks ? "" : ", OFF");
             if (genre == Genre.HARD) sub += " (> " + ClickConfig.hardMs + " ms pause)" + (ClickConfig.hardClicks ? "" : ", OFF");
             if (scope.equals(SampleBank.SCROLL) && mouse) sub = sub.replace("Used for normal clicking", "One sound per wheel notch")
-                .replace("when you click fast (spam)", "when you scroll fast").replace("for the first click after a pause", "for the first notch after a pause");
+                .replace("when you spam the same key or button", "when you scroll fast").replace("for the first click after a pause", "for the first notch after a pause");
             if (!scope.isEmpty()) sub = SampleBank.keyLabel(scope) + ": " + sub;
         }
         ctx.drawCenteredTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(sub, this.width - 8), cx, Math.max(16, top - 12), GRAY);

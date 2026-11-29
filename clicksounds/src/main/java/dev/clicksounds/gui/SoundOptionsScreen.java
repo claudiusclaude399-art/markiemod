@@ -33,7 +33,7 @@ public class SoundOptionsScreen extends Screen {
             "Tiny random pitch and volume change on every play, so it never sounds like a loop."));
         y += gap;
         addDrawableChild(toggle(left, y, w, "Soft clicks", () -> ClickConfig.softClicks, v -> ClickConfig.softClicks = v,
-            "When you click fast (spam), use the pack's soft clicks, if it has any. Packs without them just use normal clicks."));
+            "When you spam the same key or button (pressed again within this time), use the pack's soft clicks, if it has any. Fast typing across different keys stays normal. Packs without them just use normal clicks."));
         addDrawableChild(new MsSlider(right, y, w, 20, "Faster than", 20, 500, ClickConfig.softMs, v -> ClickConfig.softMs = v));
         y += gap;
         addDrawableChild(toggle(left, y, w, "Hard clicks", () -> ClickConfig.hardClicks, v -> ClickConfig.hardClicks = v,
