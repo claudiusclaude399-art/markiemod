@@ -168,7 +168,7 @@ public class PackPickerScreen extends Screen {
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         super.render(ctx, mouseX, mouseY, delta);
         int cx = this.width / 2;
-        ctx.drawCenteredTextWithShadow(this.textRenderer, "Choose a " + device() + " clickpack", cx, Math.max(4, top - 38), WHITE);
+        Theme.title(ctx, this.textRenderer, "Choose a " + device() + " clickpack", cx, Math.max(4, top - 38));
 
         List<String> packs = Packs.list();
         if (packs.isEmpty()) ctx.drawCenteredTextWithShadow(this.textRenderer, "No packs yet", cx, top + 40, GRAY);
@@ -176,6 +176,13 @@ public class PackPickerScreen extends Screen {
         int bottom = top + 4 + perPage * ROW + 4 + 72;
         ctx.drawCenteredTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(status, this.width - 8), cx,
             Math.min(this.height - 11, bottom + 2), statusColor);
+    }
+
+    @Override
+    public void renderBackground(DrawContext ctx, int mouseX, int mouseY, float delta) {
+        super.renderBackground(ctx, mouseX, mouseY, delta);
+        int cx = this.width / 2;
+        Theme.panel(ctx, cx - 159, top, 318, perPage * ROW + 6, 0);
     }
 
     @Override

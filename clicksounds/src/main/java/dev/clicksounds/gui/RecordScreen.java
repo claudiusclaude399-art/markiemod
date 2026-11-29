@@ -306,7 +306,8 @@ public class RecordScreen extends Screen {
         super.render(ctx, mouseX, mouseY, delta);
         int cx = this.width / 2;
         int y = this.height / 2 - 60;
-        ctx.drawCenteredTextWithShadow(this.textRenderer, this.title, cx, Math.max(6, y - 26), WHITE);
+        Theme.title(ctx, this.textRenderer, this.title.getString(), cx, Math.max(6, y - 26));
+        if (mic != null) Theme.rec(ctx, this.textRenderer, 8, 8);
 
         if (mic == null) {
             ctx.drawCenteredTextWithShadow(this.textRenderer, micError == null ? "" : micError, cx, y + 10, RED);

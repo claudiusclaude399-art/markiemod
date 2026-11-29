@@ -80,6 +80,16 @@ public final class SampleBank {
 
 
     public String pack() { return pack; }
+    /** When this device last made a sound (System.nanoTime), for activity lights. */
+    public volatile long lastPlayNanos;
+
+    /** Takes to show as this device's "face": the shared normal clicks, else every per-key / button take. */
+    public List<Take> faceTakes() {
+        List<Take> t = takes(ALL, Genre.NORMAL);
+        if (t.isEmpty()) t = takes(MIXED, Genre.NORMAL);
+        if (t.isEmpty()) for (Genre g : Genre.values()) if (!takes(ALL, g).isEmpty()) return takes(ALL, g);
+        return t;
+    }
     /** The pack's loudness correction (the same for every sound in it). */
     public float normGain() { return data.normGain(); }
     public List<Take> takes(Genre g) { return takes(ALL, g); }
@@ -417,6 +427,7 @@ public final class SampleBank {
             pitch = 0.96f + r.nextFloat() * 0.08f;
         }
         held.put(id, new Held(sc, g, i, gain, pitch, pan));
+        lastPlayNanos = now;
         AudioEngine.play(takes(sc, g).get(i).press(), gain, pitch, 0, pan);
     }
 
@@ -451,6 +462,7 @@ public final class SampleBank {
         AudioEngine.play(t.press(), gain, 1f, delayMs);
         AudioEngine.play(t.release(), gain, 1f, delayMs + Math.round(t.releaseOffset() * 1000f / AudioEngine.RATE));
         previewStarts.put(t, System.nanoTime() + delayMs * 1_000_000L);
+        lastPlayNanos = System.nanoTime() + delayMs * 1_000_000L;
     }
 
     /** Plays every take of a genre one after another. @return total length in ms */
@@ -488,6 +500,7 @@ public final class SampleBank {
             AudioEngine.play(releaseFor(sc, g, i), gain, pitch, delayMs + ms, pan);
         }
         previewStarts.put(t, System.nanoTime() + delayMs * 1_000_000L);
+        lastPlayNanos = System.nanoTime() + delayMs * 1_000_000L;
     }
 
     /** How far into its preview a take is, in frames; -1 if it isn't playing. */

@@ -27,8 +27,8 @@ public final class AudioEngine {
     /** Background loop (mic noise), played continuously at loopTarget gain. */
     private static volatile float[] loop;
     private static volatile float loopTarget;
-    private static float loopGain;
-    private static int loopPos;
+    private static volatile float loopGain;
+    private static volatile int loopPos;
     private static Thread thread;
 
     private AudioEngine() {}
@@ -65,6 +65,15 @@ public final class AudioEngine {
     /** Volume of the background loop; changes are ramped so they never click. */
     public static void setLoopGain(float gain) {
         loopTarget = Math.max(0f, gain);
+    }
+
+    /** Where in the background loop playback is (frames), and how loud it is right now. */
+    public static int loopPosition() {
+        return loopPos;
+    }
+
+    public static float loopLevel() {
+        return loopGain;
     }
 
     /** Re-open the output (after the output device setting changed). */

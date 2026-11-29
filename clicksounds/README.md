@@ -26,6 +26,20 @@ click or press a key, so viewers still hear you clicking.
 
 Client-side only. Requires Fabric Loader and Fabric API.
 
+## The menu
+
+Open it with **K** in a world, `/clicksounds`, or Mod Menu. The mouse and the keyboard each have a
+card with:
+
+- an **on / off switch** and an **activity light** that blinks whenever that device makes a sound
+- **Pack:** the clickpack in use (click to switch) and what it holds
+- a strip of **sound waves**, one per take: click it to hear a random one, the way it sounds in game
+- **Volume** (dragging it plays previews) and **Edit buttons & scroll / Edit keys** for every take
+
+Below: **Auto record**, **Sound options** (tabs: Clicks, Sound with a live desk diagram, Noise
+with the noise loop's wave and playhead), and the mic / output devices. The recording screens show
+a pulsing **REC** light while the mic is on.
+
 ## How to use
 
 1. Open the menu: press **K** in a world (rebindable under Controls > Click Sounds), type

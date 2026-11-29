@@ -362,12 +362,14 @@ public class AutoRecordScreen extends Screen {
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         super.render(ctx, mouseX, mouseY, delta);
         int cx = this.width / 2;
-        ctx.drawCenteredTextWithShadow(this.textRenderer, "Auto record: just click, scroll and type normally", cx, 4, WHITE);
+        Theme.title(ctx, this.textRenderer, "Auto record", cx, 4);
+        if (mic != null && !paused) Theme.rec(ctx, this.textRenderer, 8, 4);
         if (mic == null) {
             ctx.drawCenteredTextWithShadow(this.textRenderer, micError == null ? "" : micError, cx, this.height / 2, RED);
             return;
         }
         String sub = paused ? "Paused. Press Resume to keep going."
+            : lag >= 0 && caught == 0 ? "Just click, scroll and type normally"
             : lag < 0 ? "Learning your mic's delay: click a few times slowly, with a pause in between"
             : String.format(Locale.ROOT, "Mic delay %.0f ms  |  %d caught, %d missed%s", lag * 1000f / mic.rate(), caught, missed,
                 full > 0 ? ", " + full + " extra (category full)" : "");
@@ -412,6 +414,14 @@ public class AutoRecordScreen extends Screen {
             ctx.drawTextWithShadow(this.textRenderer, "+" + (rows.size() - maxRows) + " more", x0, y, DARK_GRAY);
         if (!status.isEmpty())
             ctx.drawCenteredTextWithShadow(this.textRenderer, status, cx, Math.min(this.height - 24, 214) - 11, statusColor);
+    }
+
+    @Override
+    public void renderBackground(DrawContext ctx, int mouseX, int mouseY, float delta) {
+        super.renderBackground(ctx, mouseX, mouseY, delta);
+        if (mic == null) return;
+        int cx = this.width / 2, by = Math.min(this.height - 24, 214);
+        Theme.panel(ctx, cx - 159, 92, 318, by - 96, 12);
     }
 
     @Override

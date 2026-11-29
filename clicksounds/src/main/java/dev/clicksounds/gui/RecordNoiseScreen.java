@@ -101,7 +101,8 @@ public class RecordNoiseScreen extends Screen {
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         super.render(ctx, mouseX, mouseY, delta);
         int cx = this.width / 2, y = this.height / 2 - 70;
-        ctx.drawCenteredTextWithShadow(this.textRenderer, this.title, cx, y, WHITE);
+        Theme.title(ctx, this.textRenderer, this.title.getString(), cx, y);
+        if (mic != null) Theme.rec(ctx, this.textRenderer, 8, 8);
         if (mic == null) {
             ctx.drawCenteredTextWithShadow(this.textRenderer, error == null ? status : error, cx, y + 30, RED);
             return;

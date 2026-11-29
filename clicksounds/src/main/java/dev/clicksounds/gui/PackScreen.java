@@ -244,8 +244,7 @@ public class PackScreen extends Screen {
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         super.render(ctx, mouseX, mouseY, delta);
         int cx = this.width / 2;
-        ctx.drawCenteredTextWithShadow(this.textRenderer,
-            Text.literal(this.title.getString() + ": " + bank.pack()), cx, Math.max(4, top - 24), WHITE);
+        Theme.title(ctx, this.textRenderer, this.title.getString() + ": " + bank.pack(), cx, Math.max(2, top - 26));
         String sub;
         boolean none = bank.size(scope, Genre.NORMAL) + bank.size(scope, Genre.SOFT) + bank.size(scope, Genre.HARD) == 0;
         if (none && scope.equals(SampleBank.SCROLL) && mouse)
@@ -279,6 +278,13 @@ public class PackScreen extends Screen {
         int wa = this.textRenderer.getWidth(a), wb = this.textRenderer.getWidth(b2), lx = cx - (wa + 12 + wb) / 2;
         ctx.drawTextWithShadow(this.textRenderer, a, lx, ly + 11, Waveforms.PRESS);
         ctx.drawTextWithShadow(this.textRenderer, b2, lx + wa + 12, ly + 11, Waveforms.RELEASE);
+    }
+
+    @Override
+    public void renderBackground(DrawContext ctx, int mouseX, int mouseY, float delta) {
+        super.renderBackground(ctx, mouseX, mouseY, delta);
+        int cx = this.width / 2;
+        Theme.panel(ctx, cx - 159, top + 44, 318, 5 * ROW + 6, 0);
     }
 
     @Override

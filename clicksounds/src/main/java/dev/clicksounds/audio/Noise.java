@@ -19,6 +19,7 @@ public final class Noise {
     private static final float MAX_SECONDS = 30f;
 
     private static volatile Path file;
+    private static volatile float[] data;
 
     private Noise() {}
 
@@ -47,20 +48,28 @@ public final class Noise {
         return file;
     }
 
+    /** The loop as it plays (null if there's none). */
+    public static float[] data() {
+        return data;
+    }
+
     /** Loads the mouse pack's noise (or clears it if it has none). */
     public static void reload() {
         Path p = find(ClickSoundsClient.MOUSE.pack());
         file = p;
         if (p == null) {
+            data = null;
             AudioEngine.setLoop(null);
             return;
         }
         try {
             float[] d = Wav.read(p, MAX_SECONDS);
-            AudioEngine.setLoop(seamless(d));
+            data = seamless(d);
+            AudioEngine.setLoop(data);
             ClickSoundsClient.LOG.info("Noise: {} ({} s)", Packs.packsDir().relativize(p), String.format(Locale.ROOT, "%.1f", d.length / AudioEngine.RATE));
         } catch (Exception e) {
             file = null;
+            data = null;
             AudioEngine.setLoop(null);
             ClickSoundsClient.LOG.warn("Could not read noise file {}", p, e);
         }
