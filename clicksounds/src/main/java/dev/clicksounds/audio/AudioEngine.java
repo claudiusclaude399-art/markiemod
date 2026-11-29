@@ -24,6 +24,11 @@ public final class AudioEngine {
 
     private static final List<Voice> voices = new ArrayList<>();
     private static volatile boolean reopen;
+    /** Background loop (mic noise), played continuously at loopTarget gain. */
+    private static volatile float[] loop;
+    private static volatile float loopTarget;
+    private static float loopGain;
+    private static int loopPos;
     private static Thread thread;
 
     private AudioEngine() {}
@@ -50,6 +55,16 @@ public final class AudioEngine {
         thread.setDaemon(true);
         thread.setPriority(Thread.MAX_PRIORITY);
         thread.start();
+    }
+
+    /** Sets (or clears, with null) the background loop. It should already loop seamlessly. */
+    public static void setLoop(float[] data) {
+        loop = data;
+    }
+
+    /** Volume of the background loop; changes are ramped so they never click. */
+    public static void setLoopGain(float gain) {
+        loopTarget = Math.max(0f, gain);
     }
 
     /** Re-open the output (after the output device setting changed). */
@@ -137,6 +152,19 @@ public final class AudioEngine {
                             if (voice.pos >= d.length - 1) voices.remove(v);
                         }
                     }
+                    float[] lp = loop;
+                    float target = lp == null ? 0f : loopTarget;
+                    if (lp != null && (loopGain > 0f || target > 0f)) {
+                        float step = 1f / (RATE * 0.05f); // 50 ms fades
+                        for (int i = 0; i < CHUNK; i++) {
+                            if (loopGain < target) loopGain = Math.min(target, loopGain + step);
+                            else if (loopGain > target) loopGain = Math.max(target, loopGain - step);
+                            if (loopPos >= lp.length) loopPos = 0;
+                            float v = lp[loopPos++] * loopGain;
+                            mixL[i] += v;
+                            mixR[i] += v;
+                        }
+                    } else if (lp == null) loopGain = 0f;
                     int o = 0;
                     for (int i = 0; i < CHUNK; i++) {
                         if (channels == 2) {

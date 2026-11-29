@@ -26,7 +26,7 @@ public class SoundOptionsScreen extends Screen {
     @Override
     protected void init() {
         int left = this.width / 2 - 155, right = this.width / 2 + 5, w = 150, gap = 24;
-        int y = top = Math.max(32, this.height / 2 - 96);
+        int y = top = Math.max(26, this.height / 2 - 108);
         addDrawableChild(toggle(left, y, w, "Release sounds", () -> ClickConfig.releaseSounds, v -> ClickConfig.releaseSounds = v,
             "Also play a release sound when you let go of a button or key, like a real click."));
         addDrawableChild(toggle(right, y, w, "Extra variation", () -> ClickConfig.variation, v -> ClickConfig.variation = v,
@@ -58,6 +58,22 @@ public class SoundOptionsScreen extends Screen {
             "A sound for every scroll wheel notch, if the mouse pack has scroll sounds (record them under Mouse clickpack > Scroll)."));
         addDrawableChild(toggle(right, y, w, "Sounds in menus", () -> ClickConfig.inMenus, v -> ClickConfig.inMenus = v,
             "Also play sounds while a menu or the chat is open (typing in chat, clicking in your inventory)."));
+        y += gap;
+        addDrawableChild(toggle(left, y, w, "Keybind clicks", () -> ClickConfig.keybindClicks, v -> ClickConfig.keybindClicks = v,
+            "If Attack, Use Item or Pick Block is bound to a keyboard key, pressing it in game plays the mouse click sound "
+                + "(left, right or middle) instead of a key sound."));
+        addDrawableChild(ButtonWidget.builder(Text.literal("Record noise..."), b -> client.setScreen(new RecordNoiseScreen(this)))
+            .dimensions(right, y, w, 20).tooltip(Tooltip.of(Text.literal("Record a few seconds of your room / mic hiss as the background "
+                + "noise of mouse pack '" + ClickSoundsClient.MOUSE.pack() + "'."))).build());
+        y += gap + 6;
+
+        java.nio.file.Path nf = dev.clicksounds.audio.Noise.file();
+        String src = nf == null ? "No noise in mouse pack '" + ClickSoundsClient.MOUSE.pack() + "' yet: record some, or add a noise.wav to the pack."
+            : "Playing " + nf.getFileName() + " from mouse pack '" + ClickSoundsClient.MOUSE.pack() + "'.";
+        addDrawableChild(toggle(left, y, w, "Background noise", () -> ClickConfig.noise, v -> ClickConfig.noise = v,
+            "A quiet loop of mic / room noise under the clicks, so they don't sound pasted onto silence. " + src));
+        addDrawableChild(new VolumeSlider(right, y, w, 20, "Noise volume", ClickConfig.noiseVolume, v -> ClickConfig.noiseVolume = v, null))
+            .setTooltip(Tooltip.of(Text.literal(src)));
         y += gap + 6;
         addDrawableChild(ButtonWidget.builder(Text.literal("Done"), b -> close()).dimensions(this.width / 2 - 100, y, 200, 20).build());
     }
@@ -72,8 +88,12 @@ public class SoundOptionsScreen extends Screen {
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         super.render(ctx, mouseX, mouseY, delta);
         int cx = this.width / 2;
-        ctx.drawCenteredTextWithShadow(this.textRenderer, this.title, cx, top - 20, WHITE);
-        ctx.drawCenteredTextWithShadow(this.textRenderer, "Hover a setting to see what it does", cx, top + 7 * 24 + 18, DARK_GRAY);
+        ctx.drawCenteredTextWithShadow(this.textRenderer, this.title, cx, Math.max(6, top - 18), WHITE);
+
+    }
+
+    Screen parent() {
+        return parent;
     }
 
     @Override

@@ -11,6 +11,11 @@ click or press a key, so viewers still hear you clicking.
   Left / Right / Middle / side buttons their **own** sounds, and record **scroll wheel** notches too.
 - **Keyboard:** record 10 key presses (W, A, S, D). **Every** key on the keyboard plays a random one
   of those 10. Or record W, A, S, D (or any key) **individually** so each key has its own sound.
+- **Spacebar:** Space can have its own sounds, right next to W, A, S, D.
+- **Keybind clicks:** if Attack / Use Item / Pick Block is bound to a keyboard key, pressing it in
+  game plays the mouse click sound, since that's what it does.
+- **Background noise:** a quiet loop of mic / room noise under the clicks (the pack's `noise.wav`, or
+  record your own), so they don't sound pasted onto silence.
 - **Desk stereo:** like a real desk, the keyboard sounds come from the left (every key from its own
   spot, A further left than L) and the mouse from the right.
 - **Press and release:** each take captures both the "down" and the "let go" sound. Pressing plays the
@@ -45,8 +50,8 @@ and keeps your old sounds. You only need a microphone for those few seconds of r
 release is caught and **sorted by itself**:
 
 - **into the right input:** each mouse button (Left, Right, Middle, side buttons), the scroll wheel,
-  and W, A, S, D (other keys go into the shared "all keys" sounds). Change it with the buttons at the
-  top: mouse buttons separate / together, keys each own / WASD own / together.
+  and W, A, S, D and Space (other keys go into the shared "all keys" sounds). Change it with the
+  buttons at the top: mouse buttons separate / together, keys each own / WASD+Space own / together.
 - **into soft / normal / hard** by how fast you were going: spamming the same key or button
   (pressed again within 120 ms) gives soft clicks, the first press after a pause over 800 ms is a
   hard click, everything else a normal click. That's the same rule playback uses (both times are set in Sound options). Turn
@@ -111,7 +116,7 @@ packs/<Pack name>/
 ### Recording keys individually (W, A, S, D or any key)
 
 In **Keyboard clickpack...** the row at the top picks whose sounds you're looking at / recording:
-**All keys | W | A | S | D | Other key...** (Other key: press any key, e.g. Space or Shift).
+**All keys | W | A | S | D | Space | Other...** (Other: press any key, e.g. Shift or E).
 
 - Pick **W** and hit **Record 10**: only W presses are recorded (other keys are ignored), and from
   then on W plays its own sounds. Each key has its own Clicks / Soft / Hard tabs and waves.
@@ -159,6 +164,26 @@ from the far left (Esc, Q, A, Shift) to just left of the middle (Enter, arrow ke
 on the right. **Desk width** sets how wide that is; dragging it plays a key and then a click so you
 can hear it. Turn it off for everything in the centre.
 
+### Keybind clicks
+
+If you've bound **Attack**, **Use Item** or **Pick Block** to a keyboard key (Options > Controls),
+pressing that key in game plays the mouse click sound instead of a key sound: Attack sounds like a
+left click, Use Item like a right click, Pick Block like a middle click (using those buttons' own
+sounds if they have them), release included. In menus and chat the key types normally and sounds
+like a key. Turn it off with **Keybind clicks** in Sound options.
+
+### Background noise
+
+A real mic always picks up a bit of room / mic hiss, so clicks on dead silence can sound pasted on.
+With **Background noise** on, a quiet loop of that noise plays under everything:
+
+- It comes from the **mouse pack**: a `noise.wav` (or `whitenoise.wav`, `.ogg` works too) in the pack
+  folder, its `mouse/` folder or `player1/`. Geometry Dash clickpacks that ship one work as they are.
+- **Record noise...** (Sound options) records 6 seconds of your own room with the mic and saves it as
+  the mouse pack's `noise.wav`. Stay quiet while it records.
+- It loops seamlessly (crossfaded, no click at the loop point), at the same loudness as the pack's
+  clicks; **Noise volume** adjusts it. It's muted while recording and when click sounds are off.
+
 ### Soft and hard clicks (optional)
 
 How fast you click decides which genre plays:
@@ -189,6 +214,9 @@ them, click lightly for soft clicks and firmly for hard clicks.
 | Sound options: Desk stereo / Desk width | Keyboard on the left, mouse on the right, and how far apart. |
 | Sound options: Scroll sounds | A sound per scroll wheel notch (if the pack has scroll sounds). |
 | Sound options: Sounds in menus | Also play sounds while a menu or the chat is open. |
+| Sound options: Keybind clicks | Attack / Use Item / Pick Block keys sound like mouse clicks. |
+| Sound options: Background noise / Noise volume | The pack's noise loop under the clicks. |
+| Sound options: Record noise... | Record your own room noise for the mouse pack. |
 | Mic | Which microphone records (click to cycle through devices). |
 | Output | Where the sounds play. Default is your normal speakers/headphones, which OBS / Discord desktop audio already captures. Pick a virtual audio cable to send the clicks *only* to your stream/recording. |
 

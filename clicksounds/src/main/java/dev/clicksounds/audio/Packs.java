@@ -86,7 +86,6 @@ public final class Packs {
             } catch (IOException ignored) {}
         }
         boolean scroll = mouse && hasClicks(base.resolve("scroll"));
-        if (c + so + h == 0 && keys == 0 && !scroll) return "empty";
         StringBuilder b = new StringBuilder();
         if (c + so + h > 0) {
             b.append(c).append(" click").append(c == 1 ? "" : "s");
@@ -96,7 +95,8 @@ public final class Packs {
         String unit = mouse ? " own button" : " own key";
         if (keys > 0) b.append(b.length() > 0 ? " + " : "").append(keys).append(unit).append(keys == 1 ? "" : "s");
         if (scroll) b.append(b.length() > 0 ? " + " : "").append("scroll");
-        return b.toString();
+        if (mouse && Noise.find(pack) != null) b.append(b.length() > 0 ? " + " : "").append("noise");
+        return b.length() > 0 ? b.toString() : "empty";
     }
 
     private static boolean hasClicks(Path scopeDir) {

@@ -27,12 +27,17 @@ public final class Wav {
 
     /** Reads a .wav or .ogg file as mono float at {@link AudioEngine#RATE}. */
     public static float[] read(Path file) throws Exception {
+        return read(file, 2f); // nobody needs a 2 s+ click
+    }
+
+    /** @param maxSeconds anything longer is cut off */
+    public static float[] read(Path file, float maxSeconds) throws Exception {
         String n = file.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-        return n.endsWith(".ogg") ? readOgg(file) : readWav(file);
+        return n.endsWith(".ogg") ? readOgg(file, maxSeconds) : readWav(file, maxSeconds);
     }
 
     /** Ogg Vorbis via the stb_vorbis decoder that ships with Minecraft (LWJGL). */
-    private static float[] readOgg(Path file) throws Exception {
+    private static float[] readOgg(Path file, float maxSeconds) throws Exception {
         byte[] bytes = java.nio.file.Files.readAllBytes(file);
         java.nio.ByteBuffer buf = org.lwjgl.system.MemoryUtil.memAlloc(bytes.length);
         try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
@@ -42,7 +47,7 @@ public final class Wav {
             if (pcm == null) throw new IOException("not a valid Ogg Vorbis file");
             try {
                 int channels = Math.max(1, ch.get(0));
-                int frames = Math.min(pcm.remaining() / channels, rate.get(0) * 2);
+                int frames = Math.min(pcm.remaining() / channels, (int) (rate.get(0) * maxSeconds));
                 float[] mono = new float[frames];
                 for (int f = 0; f < frames; f++) {
                     float sum = 0f;
@@ -58,14 +63,14 @@ public final class Wav {
         }
     }
 
-    private static float[] readWav(Path file) throws Exception {
+    private static float[] readWav(Path file, float maxSeconds) throws Exception {
         try (AudioInputStream raw = AudioSystem.getAudioInputStream(file.toFile())) {
             AudioFormat src = raw.getFormat();
             int ch = src.getChannels();
             AudioFormat pcm = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, src.getSampleRate(), 16, ch,
                 ch * 2, src.getSampleRate(), false);
             try (AudioInputStream in = AudioSystem.getAudioInputStream(pcm, raw)) {
-                int maxFrames = (int) (src.getSampleRate() * 2); // nobody needs a 2s+ click
+                int maxFrames = (int) (src.getSampleRate() * maxSeconds);
                 byte[] bytes = in.readNBytes(maxFrames * ch * 2);
                 float[] mono = toMono(bytes, bytes.length / (ch * 2), ch);
                 return resample(mono, src.getSampleRate(), AudioEngine.RATE);

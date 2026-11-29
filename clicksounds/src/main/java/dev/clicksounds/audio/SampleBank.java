@@ -80,6 +80,8 @@ public final class SampleBank {
 
 
     public String pack() { return pack; }
+    /** The pack's loudness correction (the same for every sound in it). */
+    public float normGain() { return data.normGain(); }
     public List<Take> takes(Genre g) { return takes(ALL, g); }
     public List<Take> takes(String scope, Genre g) { return scope(scope).takes().get(g); }
     public int size(Genre g) { return size(ALL, g); }

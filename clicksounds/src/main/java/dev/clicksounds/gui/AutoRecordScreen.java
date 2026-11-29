@@ -39,7 +39,7 @@ import static dev.clicksounds.gui.ClickSoundsScreen.*;
  */
 public class AutoRecordScreen extends Screen {
     private enum Grouping {
-        SEPARATE("each separately"), WASD("W A S D separately, rest shared"), TOGETHER("all together");
+        SEPARATE("each separately"), WASD("W A S D and Space separately, rest shared"), TOGETHER("all together");
         final String label;
         Grouping(String label) { this.label = label; }
     }
@@ -114,7 +114,7 @@ public class AutoRecordScreen extends Screen {
             ? "all go into the shared mouse sounds" : "each get their own sounds (Left, Right, Middle ...)")
             + "\nThe scroll wheel always gets its own."))).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Keys: " + switch (keyGrouping) {
-            case SEPARATE -> "each own"; case WASD -> "WASD own"; case TOGETHER -> "together"; }), b -> {
+            case SEPARATE -> "each own"; case WASD -> "WASD+Space"; case TOGETHER -> "together"; }), b -> {
             keyGrouping = Grouping.values()[(keyGrouping.ordinal() + 1) % Grouping.values().length];
             clearAndInit();
         }).dimensions(cx - 50, y, 100, 20).tooltip(Tooltip.of(Text.literal("Keys: " + keyGrouping.label))).build());
@@ -167,7 +167,7 @@ public class AutoRecordScreen extends Screen {
         if (mouse) sc = mouseGrouping == Grouping.TOGETHER ? SampleBank.ALL : name;
         else sc = switch (keyGrouping) {
             case SEPARATE -> name == null ? SampleBank.ALL : name;
-            case WASD -> name != null && "wasd".contains(name) && name.length() == 1 ? name : SampleBank.ALL;
+            case WASD -> name != null && (name.equals("space") || name.length() == 1 && "wasd".contains(name)) ? name : SampleBank.ALL;
             case TOGETHER -> SampleBank.ALL;
         };
         Pending p = new Pending(mouse, false, id, sc, genreFor(mouse ? "mouse" : "keys", (mouse ? "m" : "k") + id), mic.now());

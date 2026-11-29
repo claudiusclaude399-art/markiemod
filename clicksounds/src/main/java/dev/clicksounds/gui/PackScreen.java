@@ -170,19 +170,20 @@ public class PackScreen extends Screen {
         }
     }
 
-    /** All keys | W | A | S | D | Other key... */
+    /** All keys | W | A | S | D | Space | Other... */
     private void keyRow(int cx, int y) {
         int x = cx - 155;
-        x = keyButton(x, y, 70, "", "All keys", "Shared sounds: used by every key that has no sounds of its own");
-        for (String k : WASD) x = keyButton(x, y, 34, k, k.toUpperCase(Locale.ROOT), null);
-        boolean otherSelected = !scope.isEmpty() && !List.of(WASD).contains(scope);
-        String label = pickingKey ? "Press a key..." : otherSelected ? "> " + SampleBank.keyLabel(scope) + " <" : "Other key...";
-        ButtonWidget other = ButtonWidget.builder(Text.literal(this.textRenderer.trimToWidth(label, 90)), b -> {
+        x = keyButton(x, y, 58, "", "All keys", "Shared sounds: used by every key that has no sounds of its own");
+        for (String k : WASD) x = keyButton(x, y, 28, k, k.toUpperCase(Locale.ROOT), null);
+        x = keyButton(x, y, 46, "space", "Space", null);
+        boolean otherSelected = !scope.isEmpty() && !List.of(WASD).contains(scope) && !scope.equals("space");
+        String label = pickingKey ? "Press..." : otherSelected ? SampleBank.keyLabel(scope) : "Other...";
+        ButtonWidget other = ButtonWidget.builder(Text.literal(this.textRenderer.trimToWidth(label, cx + 155 - x - 6)), b -> {
             pickingKey = true;
             setStatus("Press the key you want to give its own sounds (Esc to cancel)", YELLOW);
             clearAndInit();
         }).dimensions(x, y, cx + 155 - x, 20).tooltip(Tooltip.of(Text.literal(
-            "Give any other key (Space, Shift, E ...) its own sounds" + ownKeysLine()))).build();
+            "Give any other key (Shift, E, Enter ...) its own sounds" + ownKeysLine()))).build();
         other.active = !pickingKey && !otherSelected;
         addDrawableChild(other);
     }
@@ -191,7 +192,7 @@ public class PackScreen extends Screen {
         boolean selected = scope.equals(key);
         int n = 0;
         for (Genre g : Genre.values()) n += bank.size(key, g);
-        ButtonWidget b = ButtonWidget.builder(Text.literal(selected ? "> " + label + " <" : label), btn -> {
+        ButtonWidget b = ButtonWidget.builder(Text.literal(label), btn -> {
             scope = key;
             page = 0;
             status = "";

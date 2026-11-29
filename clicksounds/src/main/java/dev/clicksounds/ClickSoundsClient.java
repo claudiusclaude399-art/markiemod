@@ -52,6 +52,7 @@ public class ClickSoundsClient implements ClientModInitializer {
             "key.clicksounds.next_keyboard_pack", InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), category));
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            dev.clicksounds.audio.Noise.update();
             while (nextMousePack.wasPressed()) announce(mc, true, cyclePack(true));
             while (nextKeyboardPack.wasPressed()) announce(mc, false, cyclePack(false));
             while (openKey.wasPressed()) {
@@ -110,6 +111,7 @@ public class ClickSoundsClient implements ClientModInitializer {
         bank.load(pack);
         if (mouse) ClickConfig.mousePack = bank.pack(); else ClickConfig.keyboardPack = bank.pack();
         ClickConfig.save();
+        if (mouse) dev.clicksounds.audio.Noise.reload();
     }
 
     /** Moves a device to the next pack folder (alphabetically, wrapping around). @return the new pack */
@@ -137,6 +139,7 @@ public class ClickSoundsClient implements ClientModInitializer {
         ClickConfig.mousePack = MOUSE.pack();
         ClickConfig.keyboardPack = KEYBOARD.pack();
         ClickConfig.save();
+        dev.clicksounds.audio.Noise.reload();
     }
 
     private static void toggleAll(MinecraftClient mc) {
@@ -196,14 +199,40 @@ public class ClickSoundsClient implements ClientModInitializer {
     /** Called from KeyboardMixin on every key press / release (not on hold-repeat). */
     public static void onKey(net.minecraft.client.input.KeyInput input, boolean pressed) {
         int key = input.key();
+        int clickId = KEYBIND_CLICK_ID + key;
         if (pressed) {
+            String click = keybindClick(input);
+            if (click != null) {
+                // this key is bound to Attack / Use / Pick: in game it *is* a click, so it sounds like one
+                if (allowed() && ClickConfig.mouseEnabled)
+                    MOUSE.press(clickId, click, ClickConfig.mouseVolume, ClickConfig.variation, dev.clicksounds.audio.Desk.mouse());
+                return;
+            }
             if (allowed() && ClickConfig.keyboardEnabled) {
                 String name = keyName(input);
                 KEYBOARD.press(key, name, ClickConfig.keyboardVolume, ClickConfig.variation, dev.clicksounds.audio.Desk.key(name));
             }
         } else {
+            MOUSE.release(clickId, !recording && ClickConfig.mouseEnabled && ClickConfig.releaseSounds);
             KEYBOARD.release(key, !recording && ClickConfig.keyboardEnabled && ClickConfig.releaseSounds);
         }
+    }
+
+    /** Ids for clicks made by keys, kept apart from real mouse buttons and keyboard keys. */
+    private static final int KEYBIND_CLICK_ID = 100_000;
+
+    /**
+     * If this key is bound to Attack, Use Item or Pick Block (and you're in game, not typing in a
+     * menu), the mouse button it stands in for: "left", "right" or "middle". Otherwise null.
+     */
+    private static String keybindClick(net.minecraft.client.input.KeyInput input) {
+        if (!ClickConfig.keybindClicks) return null;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.currentScreen != null || mc.options == null) return null;
+        if (mc.options.attackKey.matchesKey(input)) return "left";
+        if (mc.options.useKey.matchesKey(input)) return "right";
+        if (mc.options.pickItemKey.matchesKey(input)) return "middle";
+        return null;
     }
 
     /**

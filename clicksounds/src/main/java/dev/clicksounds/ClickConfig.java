@@ -40,6 +40,11 @@ public final class ClickConfig {
     public static boolean inMenus = true;
     /** Scroll wheel notch sounds (if the pack has them). */
     public static boolean scrollSounds = true;
+    /** Keys bound to Attack / Use Item / Pick Block play the mouse click sound (in game). */
+    public static boolean keybindClicks = true;
+    /** Background mic noise loop (the pack's noise.wav), and its volume 0..2. */
+    public static boolean noise = true;
+    public static float noiseVolume = 1.0f;
 
     private ClickConfig() {}
 
@@ -71,6 +76,9 @@ public final class ClickConfig {
             stereoWidth = Math.min(1f, clamp(Float.parseFloat(p.getProperty("stereoWidth", "0.5"))));
             inMenus = Boolean.parseBoolean(p.getProperty("inMenus", "true"));
             scrollSounds = Boolean.parseBoolean(p.getProperty("scrollSounds", "true"));
+            keybindClicks = Boolean.parseBoolean(p.getProperty("keybindClicks", "true"));
+            noise = Boolean.parseBoolean(p.getProperty("noise", "true"));
+            noiseVolume = clamp(Float.parseFloat(p.getProperty("noiseVolume", "1.0")));
         } catch (Exception e) {
             ClickSoundsClient.LOG.warn("Could not read {}, using defaults", f, e);
         }
@@ -96,6 +104,9 @@ public final class ClickConfig {
         p.setProperty("stereoWidth", Float.toString(stereoWidth));
         p.setProperty("inMenus", Boolean.toString(inMenus));
         p.setProperty("scrollSounds", Boolean.toString(scrollSounds));
+        p.setProperty("keybindClicks", Boolean.toString(keybindClicks));
+        p.setProperty("noise", Boolean.toString(noise));
+        p.setProperty("noiseVolume", Float.toString(noiseVolume));
         try {
             Files.createDirectories(file().getParent());
             try (Writer w = Files.newBufferedWriter(file())) {
