@@ -1,0 +1,148 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "replaybuffer.replay-input-buffer",
+	"name": "Replay Input Buffer",
+	"version": "v1.0.0",
+	"developer": "ReplayBuffer",
+	"description": "Snaps your clicks to a Mega Hack replay when you're within the timing window.",
+	"tags": ["gameplay", "utility"],
+	"settings": {
+		"title-general": {
+			"type": "title",
+			"name": "General"
+		},
+		"enabled": {
+			"type": "bool",
+			"name": "Enabled",
+			"description": "Turn the input buffer on or off. You can also press <cy>+</c> in a level.",
+			"default": true
+		},
+		"replay-file": {
+			"type": "file",
+			"name": "Replay File",
+			"description": "The Mega Hack replay to snap to. Supports <cy>.mhr.json</c> (Mega Hack JSON export), <cy>.mhr</c> (Mega Hack binary) and <cy>.gdr.json</c>.",
+			"default": "",
+			"control": {
+				"dialog": "open",
+				"filters": [
+					{
+						"description": "Mega Hack replays",
+						"files": ["*.mhr", "*.mhr.json", "*.json", "*.gdr.json"]
+					}
+				]
+			}
+		},
+		"title-timing": {
+			"type": "title",
+			"name": "Timing"
+		},
+		"early-window": {
+			"type": "int",
+			"name": "Early Window (ms)",
+			"description": "If you click up to this many ms <cg>before</c> the replay does, your click is held back and fired on the exact replay frame.",
+			"default": 100,
+			"min": 0,
+			"max": 500,
+			"control": {
+				"arrow-step": 5,
+				"big-arrow-step": 25,
+				"slider": true,
+				"slider-step": 5
+			}
+		},
+		"late-window": {
+			"type": "int",
+			"name": "Late Window (ms)",
+			"description": "If you click up to this many ms <cr>after</c> the replay did, your click counts as that replay click and fires right away. (A late click can't go back in time, so it fires immediately.)",
+			"default": 100,
+			"min": 0,
+			"max": 500,
+			"control": {
+				"arrow-step": 5,
+				"big-arrow-step": 25,
+				"slider": true,
+				"slider-step": 5
+			}
+		},
+		"buffer-releases": {
+			"type": "bool",
+			"name": "Buffer Releases",
+			"description": "Also snap button releases to the replay. Turn this off to always release when you release.",
+			"default": true
+		},
+		"block-outside": {
+			"type": "bool",
+			"name": "Block Clicks Outside Window",
+			"description": "If on, clicks that don't match any replay click are ignored. If off, they go through normally.",
+			"default": false
+		},
+		"title-advanced": {
+			"type": "title",
+			"name": "Advanced"
+		},
+		"tps": {
+			"type": "int",
+			"name": "Game TPS",
+			"description": "Physics ticks per second of the game. Vanilla GD is <cy>240</c>. Change this only if you use a TPS bypass.",
+			"default": 240,
+			"min": 30,
+			"max": 10000,
+			"control": {
+				"arrow-step": 10,
+				"big-arrow-step": 60,
+				"slider": false
+			}
+		},
+		"frame-offset": {
+			"type": "int",
+			"name": "Frame Offset",
+			"description": "Shifts the replay by this many ticks. Use it if snapped clicks are always 1 tick early or late.",
+			"default": 0,
+			"min": -30,
+			"max": 30,
+			"control": {
+				"slider": false
+			}
+		},
+		"title-display": {
+			"type": "title",
+			"name": "Display"
+		},
+		"show-status": {
+			"type": "bool",
+			"name": "Show Status",
+			"description": "Show a small status label while playing.",
+			"default": true
+		},
+		"show-feedback": {
+			"type": "bool",
+			"name": "Show Click Feedback",
+			"description": "Show how early or late each click was.",
+			"default": true
+		},
+		"title-keys": {
+			"type": "title",
+			"name": "Keybinds"
+		},
+		"toggle-key": {
+			"type": "keybind",
+			"name": "Toggle Buffer",
+			"description": "Turns the input buffer on or off.",
+			"default": ["OEMPlus", "Shift+OEMPlus", "Add"],
+			"category": "gameplay"
+		},
+		"menu-key": {
+			"type": "keybind",
+			"name": "Open Menu",
+			"description": "Opens the Replay Input Buffer menu.",
+			"default": ["OEMMinus", "Subtract"],
+			"category": "universal"
+		}
+	}
+}
