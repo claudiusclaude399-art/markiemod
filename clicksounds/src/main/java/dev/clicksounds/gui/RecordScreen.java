@@ -36,7 +36,7 @@ public class RecordScreen extends Screen {
 
     private static final float MAX_HOLD = 1.5f;   // s; longer holds just record the press
     private static final float PRE = 0.25f;       // s of audio kept before the press mark
-    private static final float POST = 0.40f;      // s of audio waited for after the last mark
+    private static final float POST = 0.55f;      // s of audio waited for after the last mark (mic delay + the full ring-out)
     private static final float SCOPE_SECONDS = 2.0f;
     private static final int THUMB_W = 28, THUMB_H = 16;
 

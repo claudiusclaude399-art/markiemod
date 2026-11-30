@@ -44,7 +44,7 @@ public class AutoRecordScreen extends Screen {
         Grouping(String label) { this.label = label; }
     }
 
-    private static final float POST = 0.40f;        // s waited after an input's last mark before cutting it
+    private static final float POST = 0.80f;        // s waited after an input's last mark before cutting it (mic delay + ring-out)
     private static final float ISOLATION = 0.40f;   // s of quiet needed around a click to learn the mic delay
     private static final float MAX_HOLD = 1.5f;
     private static final int LAG_SAMPLES = 9;
@@ -279,7 +279,7 @@ public class AutoRecordScreen extends Screen {
             return;
         } else {
             from = p.press + lag - (long) (rate * 0.05f);
-            long to = p.last() + lag + (long) (rate * 0.25f);
+            long to = p.last() + lag + (long) (rate * 0.45f);
             float[] seg = mic.extract(from, (int) (to - from));
             res = ClickExtractor.extractAt(seg, from, p.press + lag, p.release >= 0 ? p.release + lag : -1,
                 next >= 0 ? next + lag : -1, rate);

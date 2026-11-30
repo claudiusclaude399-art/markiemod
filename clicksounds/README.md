@@ -81,6 +81,15 @@ on the screen's own buttons are not recorded, and Esc cancels.
 **Previews:** the ▶ button next to "clickpack..." plays a random click exactly as it sounds in game.
 Dragging a volume slider plays previews too, and a redone take plays straight away.
 
+### How recordings are cut
+
+Each click keeps its full natural ring-out: it's only trimmed once the sound has died away into
+your mic's own background hiss (up to 400 ms for a press, 350 ms for a release). When a press has
+to stop early because its release started while it was still ringing, the rest of its ring-out is
+continued from its own sound, so holding a key longer in game than while recording doesn't chop it
+off. Takes recorded with versions before 1.9.1 were cut shorter: re-record them (Auto record is the
+quickest) to get the longer, more natural tails.
+
 ## Clickpacks
 
 Every set of sounds is a **clickpack**: a folder in `config/clicksounds/packs/`. Your recordings go

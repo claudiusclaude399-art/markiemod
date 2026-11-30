@@ -39,10 +39,10 @@ public final class ClickExtractor {
             if (to - from > 5 * ms) relOn = attack(x, from, to, noise, rate);
         }
 
-        int pressEnd = Math.min(x.length, pressOn + 220 * ms);
+        int pressEnd = Math.min(x.length, pressOn + 400 * ms);
         if (relOn >= 0) pressEnd = Math.min(pressEnd, relOn - ms);
         float[] press = cut(x, pressOn, pressEnd, noise, rate);
-        float[] release = relOn >= 0 ? cut(x, relOn, Math.min(x.length, relOn + 180 * ms), noise, rate) : null;
+        float[] release = relOn >= 0 ? cut(x, relOn, Math.min(x.length, relOn + 350 * ms), noise, rate) : null;
         int end = relOn >= 0 ? relOn + release.length : pressOn + press.length;
         return new Result(new Take(press, release), pressOn, end);
     }
@@ -73,13 +73,13 @@ public final class ClickExtractor {
             int from = Math.max(pressOn + 10 * ms, ri - 20 * ms), to = Math.min(limit, ri + 30 * ms);
             if (to - from > 5 * ms) relOn = attack(x, from, to, noise, rate);
         }
-        int pressEnd = Math.min(limit, pressOn + 220 * ms);
+        int pressEnd = Math.min(limit, pressOn + 400 * ms);
         if (relOn >= 0) pressEnd = Math.min(pressEnd, relOn - ms);
         if (pressEnd - pressOn < 8 * ms) return null; // too squeezed to be a usable click
         float[] press = cut(x, pressOn, pressEnd, noise, rate);
         float[] release = null;
         if (relOn >= 0) {
-            int relEnd = Math.min(limit, relOn + 180 * ms);
+            int relEnd = Math.min(limit, relOn + 350 * ms);
             if (relEnd - relOn >= 8 * ms) release = cut(x, relOn, relEnd, noise, rate);
         }
         int end = release != null ? relOn + release.length : pressOn + press.length;
@@ -135,12 +135,19 @@ public final class ClickExtractor {
         return Math.max(from - 3 * blk, first + best * blk - 2 * blk);
     }
 
-    /** Copies [start, maxEnd), trimmed once it has decayed into the noise, with short fades. */
+    /**
+     * Copies [start, maxEnd) and trims it where the sound has really died away: once its ring-out
+     * sinks into the mic's own background hiss (measured on 10 ms windows, so the hiss itself can't
+     * keep it open), plus a little extra. Only that inaudible end is faded. If the sound is still
+     * ringing when it reaches {@code maxEnd} (where the release or the next click starts), it gets
+     * just a 5 ms fade so the cut doesn't pop, rather than a long fade that shortens it.
+     */
     static float[] cut(float[] x, int start, int maxEnd, float noise, float rate) {
+        maxEnd = Math.min(maxEnd, x.length);
         float peak = maxAbs(x, start, maxEnd);
-        // last 5 ms window that is still clearly louder than the background hiss
-        int win = Math.max(1, (int) (rate * 0.005f));
-        float tail = Math.max(peak * 0.03f, noise * 2.5f);
+        int win = Math.max(1, (int) (rate * 0.010f));
+        // the ring-out of a real click goes down to ~-50 dB before it's gone; stop only at the hiss
+        float tail = Math.max(peak * 0.003f, noise * 1.6f);
         int lastLoud = start;
         for (int w = start; w < maxEnd; w += win) {
             int we = Math.min(maxEnd, w + win);
@@ -148,20 +155,82 @@ public final class ClickExtractor {
             for (int i = w; i < we; i++) sum += x[i] * x[i];
             if (Math.sqrt(sum / Math.max(1, we - w)) > tail) lastLoud = we;
         }
-        int end = Math.min(maxEnd, lastLoud + (int) (rate * 0.02f));
-        end = Math.max(end, Math.min(maxEnd, start + (int) (rate * 0.03f)));
+        int extra = (int) (rate * 0.030f);
+        boolean limited = lastLoud + extra > maxEnd;                       // stopped while still ringing
+        boolean extend = limited && maxEnd - start > (int) (rate * 0.03f); // long enough to continue it
+        int end = Math.min(maxEnd, lastLoud + extra);
+        end = Math.max(end, Math.min(maxEnd, start + (int) (rate * 0.04f)));
 
         float[] out = new float[Math.max(1, end - start)];
         System.arraycopy(x, start, out, 0, Math.min(out.length, x.length - start));
+        if (extend) out = ringOut(out, peak, noise, rate);
 
-        int fadeIn = Math.min(out.length / 4, (int) (rate * 0.002f));
+        int fadeIn = Math.min(out.length / 4, (int) (rate * 0.0015f));
         for (int i = 0; i < fadeIn; i++) out[i] *= i / (float) fadeIn;
-        int fadeOut = Math.min(out.length / 3, (int) (rate * 0.04f));
+        // fade only what's past the audible part; a sound stopped while ringing gets a short 5 ms
+        // fade (or a 10 ms one after its made-up ring-out, which has already died away by then)
+        int ms5 = (int) (rate * 0.005f), fadeOut;
+        if (extend) fadeOut = Math.min(out.length / 4, 2 * ms5);
+        else if (limited) fadeOut = Math.min(out.length / 4, ms5);
+        else fadeOut = Math.min(out.length / 4, Math.max(ms5, Math.min(end - lastLoud, (int) (rate * 0.030f))));
         for (int i = 0; i < fadeOut; i++) {
             float g = (float) (0.5 + 0.5 * Math.cos(Math.PI * (i + 1) / fadeOut));
             out[out.length - fadeOut + i] *= g;
         }
         return out;
+    }
+
+    /**
+     * A sound that had to stop while still ringing (its release or the next click began) gets the
+     * rest of its ring-out made up: short random grains of its own last 40 ms, overlapped with
+     * smooth windows and decaying at the rate it was already dying away, until it reaches the hiss.
+     * Random grains (not one repeated) so it never turns into a buzz.
+     */
+    static float[] ringOut(float[] c, float peak, float noise, float rate) {
+        int g = Math.max(16, (int) (rate * 0.012f)), hop = g / 2, src = (int) (rate * 0.040f);
+        if (c.length < src + g) return c;
+        double a = rms(c, c.length - 2 * hop, c.length), b = rms(c, c.length - 4 * hop, c.length - 2 * hop);
+        if (a <= 1e-9) return c;
+        // decay per hop, from how fast it was already dying away (sensible limits)
+        double d = b > 1e-9 ? Math.pow(a / b, 0.5) : 0.8;
+        d = Math.max(0.55, Math.min(0.9, d));
+        double floor = Math.max(peak * 0.0018, noise * 1.2);
+        int hops = 0;
+        for (double lvl = a; lvl > floor && hops < 60; lvl *= d) hops++;
+        if (hops == 0) return c;
+
+        int len = c.length + hops * hop + hop;
+        float[] out = new float[len];
+        // the original, with its last half-grain faded out under a Hann half...
+        System.arraycopy(c, 0, out, 0, c.length);
+        for (int i = 0; i < hop; i++) {
+            double w = Math.cos(Math.PI / 2 * (i + 0.5) / hop);
+            out[c.length - hop + i] *= (float) (w * w);
+        }
+        // ...and overlapping Hann grains continue it (50 % overlap of Hann windows sums to 1)
+        java.util.Random r = new java.util.Random(c.length * 31L + Float.floatToIntBits(peak));
+        double gain = 1.0;
+        for (int k = 0; k <= hops; k++) {
+            int from = c.length - src + r.nextInt(src - g);
+            boolean flip = r.nextBoolean() && k > 0;
+            int at = c.length - hop + k * hop;
+            for (int i = 0; i < g && at + i < len; i++) {
+                double w = Math.sin(Math.PI * (i + 0.5) / g);
+                // the first grain only needs its second half (its first half is the original's fade)
+                if (k == 0 && i < hop) continue;
+                float smp = c[from + (flip ? g - 1 - i : i)] * (flip ? -1 : 1);
+                out[at + i] += (float) (smp * w * w * gain);
+            }
+            gain *= d;
+        }
+        return out;
+    }
+
+    private static double rms(float[] x, int from, int to) {
+        double sum = 0;
+        int n = 0;
+        for (int i = Math.max(0, from); i < Math.min(x.length, to); i++) { sum += x[i] * x[i]; n++; }
+        return n == 0 ? 0 : Math.sqrt(sum / n);
     }
 
     private static float[] removeDc(float[] seg) {
