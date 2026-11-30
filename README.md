@@ -13,3 +13,8 @@ Client-side only. Open settings with /pvpmod in chat. Config: config/pvpmod.json
 Build: push to GitHub; the Actions tab builds the jar (artifact "pvpmod-jar", use the one without -sources).
 The colour tints live in their own mixin config (pvpmod.tint.mixins.json). If one fails to apply,
 the rest of the mod still loads.
+
+---
+
+`roblox-voxel/` holds a separate project: **Blockhaven**, an original voxel sandbox game for Roblox Studio.
+See [roblox-voxel/README.md](roblox-voxel/README.md).

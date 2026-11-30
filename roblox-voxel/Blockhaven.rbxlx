@@ -1,0 +1,2373 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+<Item class="Workspace" referent="RBX00000001"><Properties><string name="Name">Workspace</string></Properties></Item>
+<Item class="Lighting" referent="RBX00000002"><Properties><string name="Name">Lighting</string></Properties></Item>
+<Item class="Players" referent="RBX00000003"><Properties><string name="Name">Players</string></Properties></Item>
+<Item class="ReplicatedStorage" referent="RBX00000008"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000007"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- Global tuning values for Blockhaven. Shared by server and client.
+local Config = {
+	-- World shape
+	BLOCK_SIZE = 4,        -- studs per block. Keep at 4: water uses Roblox Terrain, whose grid is 4 studs.
+	CHUNK_SIZE = 16,       -- blocks per chunk side
+	WORLD_HEIGHT = 64,     -- blocks
+	SEA_LEVEL = 24,        -- blocks
+	SEED = nil,            -- set a number for a fixed world, nil = random each server
+
+	-- Streaming
+	RENDER_DISTANCE = 3,   -- chunks around each player that are built
+	CHUNK_BUILD_BUDGET = 0.008, -- seconds per frame the server may spend building chunks
+
+	-- Player
+	REACH = 5,             -- blocks
+	STACK_SIZE = 64,
+	INVENTORY_SLOTS = 36,  -- slots 1..9 are the hotbar
+	WALK_SPEED = 16,
+	SPRINT_SPEED = 24,
+	RESPAWN_TIME = 3,
+	FALL_SAFE_BLOCKS = 3,  -- falls up to this many blocks are free
+	FALL_DAMAGE_PER_BLOCK = 6,
+	FIST_DAMAGE = 8,
+
+	-- Time
+	DAY_LENGTH = 900,      -- seconds for a full day/night cycle
+	START_TIME = 8,        -- ClockTime at server start
+
+	-- Night creatures
+	MOBS_ENABLED = true,
+	MAX_MOBS = 8,
+	MOB_HEALTH = 60,
+	MOB_DAMAGE = 10,
+	MOB_SPEED = 11,
+
+	-- Remove the default Baseplate / SpawnLocation / Atmosphere from a new Studio template
+	CLEAR_TEMPLATE = true,
+}
+
+return Config
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">Items</string><ProtectedString name="Source"><![CDATA[-- Every block, item and tool in the game.
+-- kind = "block" | "item" | "tool" | "fluid"
+local Items = {}
+
+local defs = {}
+local byName = {}
+local ids = {} -- ids.Grass -> 1, used as a readable enum
+
+local function rgb(r, g, b)
+	return Color3.fromRGB(r, g, b)
+end
+
+local function add(def)
+	defs[def.id] = def
+	byName[def.name] = def
+	ids[(string.gsub(def.name, " ", ""))] = def.id
+	def.stack = def.stack or 64
+	return def
+end
+
+local function block(id, name, color, material, props)
+	props = props or {}
+	props.id = id
+	props.name = name
+	props.kind = "block"
+	props.color = color
+	props.material = material
+	props.hardness = props.hardness or 1
+	return add(props)
+end
+
+local function item(id, name, color, icon)
+	return add({ id = id, name = name, kind = "item", color = color, icon = icon })
+end
+
+local TIER_COLORS = {
+	rgb(170, 128, 74),  -- 1 wood
+	rgb(140, 140, 140), -- 2 stone
+	rgb(225, 225, 230), -- 3 iron
+	rgb(90, 220, 230),  -- 4 gem
+}
+local TIER_NAMES = { "Wooden", "Stone", "Iron", "Gem" }
+local TIER_SPEED = { 2, 4, 6, 9 }
+
+local function tool(id, toolType, tier, label, damage)
+	local display = toolType:sub(1, 1):upper() .. toolType:sub(2)
+	return add({
+		id = id,
+		name = TIER_NAMES[tier] .. " " .. display,
+		kind = "tool",
+		color = TIER_COLORS[tier],
+		icon = label,
+		toolType = toolType,
+		toolTier = tier,
+		toolSpeed = TIER_SPEED[tier],
+		damage = damage,
+		stack = 1,
+	})
+end
+
+-- Air (0) is the absence of a block and has no definition.
+Items.AIR = 0
+
+-- Blocks ------------------------------------------------------------------
+block(1, "Grass", rgb(104, 168, 62), Enum.Material.Grass, { hardness = 0.6, tool = "shovel", drop = 2 })
+block(2, "Dirt", rgb(130, 94, 64), Enum.Material.Ground, { hardness = 0.5, tool = "shovel" })
+block(3, "Stone", rgb(128, 128, 132), Enum.Material.Slate, { hardness = 1.5, tool = "pickaxe", tier = 1, drop = 4 })
+block(4, "Cobblestone", rgb(108, 108, 110), Enum.Material.Cobblestone, { hardness = 2, tool = "pickaxe", tier = 1 })
+block(5, "Bedrock", rgb(38, 38, 42), Enum.Material.Slate, { hardness = -1 })
+block(6, "Sand", rgb(222, 208, 160), Enum.Material.Sand, { hardness = 0.5, tool = "shovel" })
+block(7, "Gravel", rgb(134, 124, 122), Enum.Material.Pebble, { hardness = 0.6, tool = "shovel" })
+block(8, "Log", rgb(104, 80, 50), Enum.Material.Wood, { hardness = 2, tool = "axe" })
+block(9, "Leaves", rgb(56, 120, 42), Enum.Material.LeafyGrass, { hardness = 0.2, drop = 0, dropChance = { id = 100, chance = 0.12 } })
+block(10, "Planks", rgb(166, 132, 80), Enum.Material.WoodPlanks, { hardness = 2, tool = "axe" })
+block(11, "Coal Ore", rgb(78, 78, 84), Enum.Material.Granite, { hardness = 3, tool = "pickaxe", tier = 1, drop = 101 })
+block(12, "Iron Ore", rgb(176, 142, 116), Enum.Material.Granite, { hardness = 3, tool = "pickaxe", tier = 2 })
+block(13, "Gold Ore", rgb(214, 180, 64), Enum.Material.Granite, { hardness = 3, tool = "pickaxe", tier = 3 })
+block(14, "Gem Ore", rgb(92, 196, 206), Enum.Material.Granite, { hardness = 3, tool = "pickaxe", tier = 3, drop = 104 })
+block(15, "Glass", rgb(205, 232, 255), Enum.Material.Glass, { hardness = 0.3, drop = 0, transparent = true, transparency = 0.55 })
+block(16, "Stone Bricks", rgb(122, 122, 126), Enum.Material.Brick, { hardness = 1.5, tool = "pickaxe", tier = 1 })
+block(17, "Lamp", rgb(255, 214, 140), Enum.Material.Neon, { hardness = 0.3, light = 22 })
+block(18, "Iron Block", rgb(222, 222, 226), Enum.Material.Metal, { hardness = 5, tool = "pickaxe", tier = 2 })
+block(19, "Gold Block", rgb(250, 208, 64), Enum.Material.Foil, { hardness = 3, tool = "pickaxe", tier = 3 })
+block(20, "Gem Block", rgb(100, 228, 230), Enum.Material.DiamondPlate, { hardness = 5, tool = "pickaxe", tier = 3 })
+block(21, "Bricks", rgb(160, 78, 62), Enum.Material.Brick, { hardness = 2, tool = "pickaxe", tier = 1 })
+block(22, "Snow", rgb(240, 244, 250), Enum.Material.Snow, { hardness = 0.3, tool = "shovel" })
+
+-- Water lives in the voxel data but is drawn with Roblox Terrain water.
+add({ id = 30, name = "Water", kind = "fluid", color = rgb(60, 110, 200), hardness = -1, transparent = true })
+
+-- Items -------------------------------------------------------------------
+item(100, "Stick", rgb(150, 112, 64), "STK")
+item(101, "Coal", rgb(44, 44, 48), "COAL")
+item(102, "Iron Ingot", rgb(214, 214, 220), "IRON")
+item(103, "Gold Ingot", rgb(240, 198, 52), "GOLD")
+item(104, "Gem", rgb(90, 220, 230), "GEM")
+item(105, "Clay Ball", rgb(168, 150, 140), "CLAY")
+
+-- Tools -------------------------------------------------------------------
+for tier = 1, 4 do
+	tool(199 + tier, "pickaxe", tier, "PICK", 4 + tier)
+	tool(209 + tier, "axe", tier, "AXE", 5 + tier * 2)
+	tool(219 + tier, "shovel", tier, "SHVL", 3 + tier)
+	tool(229 + tier, "sword", tier, "SWRD", 12 + tier * 6)
+end
+
+Items.ids = ids
+Items.WATER = ids.Water
+
+-- Queries -----------------------------------------------------------------
+function Items.get(id)
+	return defs[id]
+end
+
+function Items.getByName(name)
+	return byName[name]
+end
+
+function Items.all()
+	local list = {}
+	for _, def in pairs(defs) do
+		table.insert(list, def)
+	end
+	table.sort(list, function(a, b)
+		return a.id < b.id
+	end)
+	return list
+end
+
+function Items.isPlaceable(id)
+	local def = defs[id]
+	return def ~= nil and def.kind == "block"
+end
+
+-- True if a block hides the faces of its neighbours (used for culling).
+function Items.isOpaque(id)
+	local def = defs[id]
+	return def ~= nil and def.kind == "block" and not def.transparent
+end
+
+function Items.isSolid(id)
+	local def = defs[id]
+	return def ~= nil and def.kind == "block"
+end
+
+local function usableTool(toolId)
+	local t = toolId and defs[toolId]
+	if t and t.kind == "tool" then
+		return t
+	end
+	return nil
+end
+
+-- Seconds needed to break blockId while holding toolId (toolId may be nil or a non-tool).
+function Items.breakTime(blockId, toolId)
+	local b = defs[blockId]
+	if not b or b.kind ~= "block" or b.hardness < 0 then
+		return math.huge
+	end
+	local t = usableTool(toolId)
+	local correct = t ~= nil and b.tool ~= nil and t.toolType == b.tool
+	local time = b.hardness * 1.5
+	if correct then
+		time = time / t.toolSpeed
+	end
+	if b.tier and not (correct and t.toolTier >= b.tier) then
+		time = time * 3.3
+	end
+	return math.max(time, 0.05)
+end
+
+-- True if breaking the block with this tool yields a drop.
+function Items.canHarvest(blockId, toolId)
+	local b = defs[blockId]
+	if not b or b.kind ~= "block" then
+		return false
+	end
+	if not b.tier then
+		return true
+	end
+	local t = usableTool(toolId)
+	return t ~= nil and t.toolType == b.tool and t.toolTier >= b.tier
+end
+
+-- Returns dropId, count (dropId nil = nothing)
+function Items.getDrop(blockId, rng)
+	local b = defs[blockId]
+	if not b then
+		return nil, 0
+	end
+	if b.dropChance and rng:NextNumber() < b.dropChance.chance then
+		return b.dropChance.id, 1
+	end
+	local drop = b.drop
+	if drop == nil then
+		drop = blockId
+	end
+	if drop == 0 then
+		return nil, 0
+	end
+	return drop, 1
+end
+
+function Items.attackDamage(toolId, fistDamage)
+	local t = usableTool(toolId)
+	if t and t.damage then
+		return t.damage
+	end
+	return fistDamage
+end
+
+return Items
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">Recipes</string><ProtectedString name="Source"><![CDATA[-- Shapeless crafting: pick a recipe from the list, ingredients are taken from the inventory.
+local Items = require(script.Parent:WaitForChild("Items"))
+local I = Items.ids
+
+local Recipes = {}
+
+local function r(resultId, count, ingredients)
+	table.insert(Recipes, { result = resultId, count = count, ingredients = ingredients })
+end
+
+-- Basics
+r(I.Planks, 4, { { I.Log, 1 } })
+r(I.Stick, 4, { { I.Planks, 2 } })
+r(I.Lamp, 4, { { I.Coal, 1 }, { I.Stick, 1 } })
+
+-- Tools: pickaxe, axe, shovel, sword for each material tier
+local materials = { I.Planks, I.Cobblestone, I.IronIngot, I.Gem }
+for tier, mat in ipairs(materials) do
+	r(199 + tier, 1, { { mat, 3 }, { I.Stick, 2 } })
+	r(209 + tier, 1, { { mat, 3 }, { I.Stick, 2 } })
+	r(219 + tier, 1, { { mat, 1 }, { I.Stick, 2 } })
+	r(229 + tier, 1, { { mat, 2 }, { I.Stick, 1 } })
+end
+
+-- Smelting (coal is the fuel)
+r(I.IronIngot, 1, { { I.IronOre, 1 }, { I.Coal, 1 } })
+r(I.GoldIngot, 1, { { I.GoldOre, 1 }, { I.Coal, 1 } })
+r(I.Glass, 2, { { I.Sand, 2 }, { I.Coal, 1 } })
+r(I.Stone, 2, { { I.Cobblestone, 2 }, { I.Coal, 1 } })
+r(I.Bricks, 1, { { I.ClayBall, 4 }, { I.Coal, 1 } })
+
+-- Building blocks
+r(I.StoneBricks, 4, { { I.Stone, 4 } })
+r(I.ClayBall, 2, { { I.Dirt, 1 }, { I.Sand, 1 } })
+r(I.IronBlock, 1, { { I.IronIngot, 9 } })
+r(I.GoldBlock, 1, { { I.GoldIngot, 9 } })
+r(I.GemBlock, 1, { { I.Gem, 9 } })
+r(I.IronIngot, 9, { { I.IronBlock, 1 } })
+r(I.GoldIngot, 9, { { I.GoldBlock, 1 } })
+r(I.Gem, 9, { { I.GemBlock, 1 } })
+
+for _, recipe in ipairs(Recipes) do
+	assert(Items.get(recipe.result), "recipe result missing")
+	for _, ing in ipairs(recipe.ingredients) do
+		assert(Items.get(ing[1]), "recipe ingredient missing")
+	end
+end
+
+return Recipes
+]]></ProtectedString></Properties></Item></Item></Item>
+<Item class="ServerScriptService" referent="RBX0000000F"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX0000000E"><Properties><string name="Name">Server</string></Properties><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Inventory</string><ProtectedString name="Source"><![CDATA[-- Server-authoritative inventories. Slots 1..9 are the hotbar.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Items = require(Shared:WaitForChild("Items"))
+
+local SLOTS = Config.INVENTORY_SLOTS
+
+local Inventory = {}
+local inventories = {} -- player -> slots
+local syncRemote = nil
+
+local function stackSize(id)
+	local def = Items.get(id)
+	return def and def.stack or Config.STACK_SIZE
+end
+
+function Inventory.setRemote(remote)
+	syncRemote = remote
+end
+
+function Inventory.create(player)
+	local slots = table.create(SLOTS)
+	for i = 1, SLOTS do
+		slots[i] = { id = 0, count = 0 }
+	end
+	inventories[player] = slots
+	return slots
+end
+
+function Inventory.remove(player)
+	inventories[player] = nil
+end
+
+function Inventory.get(player)
+	return inventories[player]
+end
+
+function Inventory.sync(player)
+	local slots = inventories[player]
+	if slots and syncRemote then
+		syncRemote:FireClient(player, slots)
+	end
+end
+
+function Inventory.slotId(player, slot)
+	local slots = inventories[player]
+	local s = slots and slots[slot]
+	if s and s.count > 0 then
+		return s.id
+	end
+	return nil
+end
+
+function Inventory.count(player, id)
+	local total = 0
+	for _, s in ipairs(inventories[player] or {}) do
+		if s.id == id then
+			total = total + s.count
+		end
+	end
+	return total
+end
+
+function Inventory.capacity(player, id)
+	local max = stackSize(id)
+	local room = 0
+	for _, s in ipairs(inventories[player] or {}) do
+		if s.count == 0 then
+			room = room + max
+		elseif s.id == id then
+			room = room + (max - s.count)
+		end
+	end
+	return room
+end
+
+-- Adds items, returns how many did not fit.
+function Inventory.add(player, id, count)
+	local slots = inventories[player]
+	if not slots then
+		return count
+	end
+	local max = stackSize(id)
+	-- Fill existing stacks first (hotbar first, then the rest)
+	for _, s in ipairs(slots) do
+		if count <= 0 then
+			break
+		end
+		if s.id == id and s.count > 0 and s.count < max then
+			local n = math.min(max - s.count, count)
+			s.count = s.count + n
+			count = count - n
+		end
+	end
+	for _, s in ipairs(slots) do
+		if count <= 0 then
+			break
+		end
+		if s.count == 0 then
+			local n = math.min(max, count)
+			s.id = id
+			s.count = n
+			count = count - n
+		end
+	end
+	return count
+end
+
+-- Removes count of id from anywhere. Returns false (and changes nothing) if there are not enough.
+function Inventory.take(player, id, count)
+	if Inventory.count(player, id) < count then
+		return false
+	end
+	local slots = inventories[player]
+	for i = #slots, 1, -1 do -- take from the back first so the hotbar is kept
+		local s = slots[i]
+		if count <= 0 then
+			break
+		end
+		if s.id == id and s.count > 0 then
+			local n = math.min(s.count, count)
+			s.count = s.count - n
+			count = count - n
+			if s.count == 0 then
+				s.id = 0
+			end
+		end
+	end
+	return true
+end
+
+function Inventory.takeFromSlot(player, slot, count)
+	local slots = inventories[player]
+	local s = slots and slots[slot]
+	if not s or s.count < count then
+		return false
+	end
+	s.count = s.count - count
+	if s.count == 0 then
+		s.id = 0
+	end
+	return true
+end
+
+function Inventory.swap(player, a, b)
+	local slots = inventories[player]
+	if not slots or not slots[a] or not slots[b] or a == b then
+		return
+	end
+	local sa, sb = slots[a], slots[b]
+	if sa.id == sb.id and sa.count > 0 and sb.count > 0 then
+		-- Merge a into b
+		local max = stackSize(sa.id)
+		local n = math.min(max - sb.count, sa.count)
+		sb.count = sb.count + n
+		sa.count = sa.count - n
+		if sa.count == 0 then
+			sa.id = 0
+		end
+	else
+		slots[a], slots[b] = sb, sa
+	end
+end
+
+function Inventory.craft(player, recipe)
+	for _, ing in ipairs(recipe.ingredients) do
+		if Inventory.count(player, ing[1]) < ing[2] then
+			return false
+		end
+	end
+	if Inventory.capacity(player, recipe.result) < recipe.count then
+		return false
+	end
+	for _, ing in ipairs(recipe.ingredients) do
+		Inventory.take(player, ing[1], ing[2])
+	end
+	Inventory.add(player, recipe.result, recipe.count)
+	return true
+end
+
+return Inventory
+]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX0000000A"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- Blockhaven server entry point: world setup, streaming, remotes, players, day/night.
+local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Items = require(Shared:WaitForChild("Items"))
+local Recipes = require(Shared:WaitForChild("Recipes"))
+
+local WorldGen = require(script.Parent:WaitForChild("WorldGen"))
+local World = require(script.Parent:WaitForChild("World"))
+local Inventory = require(script.Parent:WaitForChild("Inventory"))
+local Mobs = require(script.Parent:WaitForChild("Mobs"))
+
+local S = Config.BLOCK_SIZE
+local CS = Config.CHUNK_SIZE
+local H = Config.WORLD_HEIGHT
+local AIR = Items.AIR
+local WATER = Items.WATER
+
+Players.CharacterAutoLoads = false
+
+-- Template cleanup ---------------------------------------------------------
+if Config.CLEAR_TEMPLATE then
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child.Name == "Baseplate" or child:IsA("SpawnLocation") then
+			child:Destroy()
+		end
+	end
+	for _, child in ipairs(Lighting:GetChildren()) do
+		if child:IsA("Atmosphere") then
+			child:Destroy()
+		end
+	end
+end
+
+-- Remotes ------------------------------------------------------------------
+local remoteFolder = Instance.new("Folder")
+remoteFolder.Name = "VoxelRemotes"
+local function remote(name)
+	local r = Instance.new("RemoteEvent")
+	r.Name = name
+	r.Parent = remoteFolder
+	return r
+end
+local R = {
+	BreakBlock = remote("BreakBlock"),
+	PlaceBlock = remote("PlaceBlock"),
+	SwapSlots = remote("SwapSlots"),
+	Craft = remote("Craft"),
+	Attack = remote("Attack"),
+	FallDamage = remote("FallDamage"),
+	RequestSync = remote("RequestSync"),
+	InventoryUpdate = remote("InventoryUpdate"),
+}
+remoteFolder.Parent = ReplicatedStorage
+Inventory.setRemote(R.InventoryUpdate)
+
+-- World --------------------------------------------------------------------
+local seed = Config.SEED or Random.new():NextInteger(1, 999999)
+print(("[Blockhaven] world seed %d"):format(seed))
+local gen = WorldGen.new(seed)
+local world = World.new(gen)
+Workspace:SetAttribute("WorldSeed", seed)
+
+local function findSpawn()
+	for radius = 0, 64, 2 do
+		for _ = 1, math.max(1, radius * 2) do
+			local x = math.random(-radius, radius)
+			local z = math.random(-radius, radius)
+			local y, id = world:topSolid(x, z)
+			if id == Items.ids.Grass or id == Items.ids.Sand or id == Items.ids.Snow then
+				return x, y, z
+			end
+		end
+	end
+	local y = world:topSolid(0, 0)
+	return 0, y, 0
+end
+
+local spawnX, spawnY, spawnZ = findSpawn()
+local spawnCX, spawnCZ = World.chunkOf(spawnX, spawnZ)
+for dx = -1, 1 do
+	for dz = -1, 1 do
+		world:renderChunk(spawnCX + dx, spawnCZ + dz)
+	end
+end
+
+local function spawnCFrame()
+	local y = world:topSolid(spawnX, spawnZ)
+	return CFrame.new((spawnX + 0.5) * S, (y + 1) * S + 4, (spawnZ + 0.5) * S)
+end
+
+-- Streaming ----------------------------------------------------------------
+local RD = Config.RENDER_DISTANCE
+local function streamTargets()
+	local want, keep = {}, {}
+	local centers = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local char = plr.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		local pos = hrp and hrp.Position or World.blockCenter(spawnX, spawnY, spawnZ)
+		table.insert(centers, pos)
+	end
+	if #centers == 0 then
+		table.insert(centers, World.blockCenter(spawnX, spawnY, spawnZ))
+	end
+	for _, pos in ipairs(centers) do
+		local pcx = math.floor(pos.X / (S * CS))
+		local pcz = math.floor(pos.Z / (S * CS))
+		local r = RD + 1
+		for dx = -r, r do
+			for dz = -r, r do
+				local d = dx * dx + dz * dz
+				local k = World.key(pcx + dx, pcz + dz)
+				if d <= r * r + 1 then
+					keep[k] = true
+				end
+				if d <= RD * RD + 1 then
+					local e = want[k]
+					if not e or e.d > d then
+						want[k] = { cx = pcx + dx, cz = pcz + dz, d = d }
+					end
+				end
+			end
+		end
+	end
+	world:setStreamTargets(want, keep)
+end
+
+task.spawn(function()
+	while true do
+		local ok, err = pcall(streamTargets)
+		if not ok then
+			warn("[Blockhaven] streaming error: " .. tostring(err))
+		end
+		task.wait(0.3)
+	end
+end)
+
+RunService.Heartbeat:Connect(function()
+	world:step(Config.CHUNK_BUILD_BUDGET)
+end)
+
+-- Day / night --------------------------------------------------------------
+Lighting.ClockTime = Config.START_TIME
+Lighting.FogStart = (RD - 0.8) * CS * S
+Lighting.FogEnd = (RD + 0.2) * CS * S
+local DAY_FOG = Color3.fromRGB(190, 214, 245)
+local NIGHT_FOG = Color3.fromRGB(14, 18, 34)
+RunService.Heartbeat:Connect(function(dt)
+	local t = (Lighting.ClockTime + dt * 24 / Config.DAY_LENGTH) % 24
+	Lighting.ClockTime = t
+	-- 1 at noon, 0 at night, smooth around sunrise/sunset
+	local daylight = math.clamp((math.cos((t - 12) / 12 * math.pi) + 0.35) / 0.9, 0, 1)
+	Lighting.FogColor = NIGHT_FOG:Lerp(DAY_FOG, daylight)
+	Lighting.OutdoorAmbient = Color3.fromRGB(70, 70, 90):Lerp(Color3.fromRGB(140, 140, 140), daylight)
+end)
+
+-- Players ------------------------------------------------------------------
+local state = {} -- player -> { lastBreak, lastPlace, lastAttack }
+local actionRng = Random.new()
+
+local function rootOf(player)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return nil
+	end
+	return char:FindFirstChild("HumanoidRootPart")
+end
+
+local function isInt(n)
+	return typeof(n) == "number" and n == n and math.floor(n) == n and math.abs(n) < 1e6
+end
+
+local function inReach(player, x, y, z)
+	local root = rootOf(player)
+	if not root then
+		return false
+	end
+	return (World.blockCenter(x, y, z) - root.Position).Magnitude <= (Config.REACH + 1.5) * S
+end
+
+local function setupCharacter(player, char)
+	local hum = char:WaitForChild("Humanoid")
+	hum.WalkSpeed = Config.WALK_SPEED
+	-- Spawn chunks may have been unloaded while nobody was near them
+	for dx = -1, 1 do
+		for dz = -1, 1 do
+			world:renderChunk(spawnCX + dx, spawnCZ + dz)
+		end
+	end
+	char:PivotTo(spawnCFrame())
+	hum.Died:Connect(function()
+		task.wait(Config.RESPAWN_TIME)
+		if player.Parent then
+			player:LoadCharacter()
+		end
+	end)
+end
+
+local function onPlayerAdded(player)
+	state[player] = { lastBreak = 0, lastPlace = 0, lastAttack = 0 }
+	Inventory.create(player)
+	player.CharacterAdded:Connect(function(char)
+		setupCharacter(player, char)
+	end)
+	player:LoadCharacter()
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, player in ipairs(Players:GetPlayers()) do
+	task.spawn(onPlayerAdded, player)
+end
+Players.PlayerRemoving:Connect(function(player)
+	state[player] = nil
+	Inventory.remove(player)
+end)
+
+-- Block interaction --------------------------------------------------------
+R.BreakBlock.OnServerEvent:Connect(function(player, x, y, z, slot)
+	local st = state[player]
+	if not st or not (isInt(x) and isInt(y) and isInt(z)) or y < 0 or y >= H then
+		return
+	end
+	if not inReach(player, x, y, z) then
+		return
+	end
+	local id = world:getBlock(x, y, z)
+	local def = Items.get(id)
+	if not def or def.kind ~= "block" or def.hardness < 0 then
+		return
+	end
+	local toolId = isInt(slot) and slot >= 1 and slot <= 9 and Inventory.slotId(player, slot) or nil
+	local now = os.clock()
+	if now - st.lastBreak < Items.breakTime(id, toolId) * 0.6 - 0.15 then
+		return -- too fast
+	end
+	st.lastBreak = now
+	world:breakBlock(x, y, z)
+	if Items.canHarvest(id, toolId) then
+		local dropId, n = Items.getDrop(id, actionRng)
+		if dropId then
+			Inventory.add(player, dropId, n)
+			Inventory.sync(player)
+		end
+	end
+end)
+
+local overlap = OverlapParams.new()
+overlap.FilterType = Enum.RaycastFilterType.Exclude
+overlap.FilterDescendantsInstances = { world.folder }
+
+R.PlaceBlock.OnServerEvent:Connect(function(player, x, y, z, slot)
+	local st = state[player]
+	if not st or not (isInt(x) and isInt(y) and isInt(z) and isInt(slot)) then
+		return
+	end
+	if y < 0 or y >= H or slot < 1 or slot > 9 then
+		return
+	end
+	local now = os.clock()
+	if now - st.lastPlace < 0.12 or not inReach(player, x, y, z) then
+		return
+	end
+	local id = Inventory.slotId(player, slot)
+	if not id or not Items.isPlaceable(id) then
+		return
+	end
+	local current = world:getBlock(x, y, z)
+	if current ~= AIR and current ~= WATER then
+		return
+	end
+	-- Needs a neighbouring block to attach to
+	local attached = false
+	for _, d in ipairs({ { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } }) do
+		local n = world:getBlock(x + d[1], y + d[2], z + d[3])
+		if n ~= AIR and n ~= WATER then
+			attached = true
+			break
+		end
+	end
+	if not attached then
+		return
+	end
+	-- Don't place inside a character or creature
+	local cf = CFrame.new(World.blockCenter(x, y, z))
+	for _, part in ipairs(Workspace:GetPartBoundsInBox(cf, Vector3.new(S, S, S) * 0.96, overlap)) do
+		local model = part:FindFirstAncestorWhichIsA("Model")
+		if model and model:FindFirstChildOfClass("Humanoid") then
+			return
+		end
+	end
+	st.lastPlace = now
+	if Inventory.takeFromSlot(player, slot, 1) then
+		world:setBlock(x, y, z, id)
+		Inventory.sync(player)
+	end
+end)
+
+-- Inventory / crafting ------------------------------------------------------
+R.RequestSync.OnServerEvent:Connect(function(player)
+	Inventory.sync(player)
+end)
+
+R.SwapSlots.OnServerEvent:Connect(function(player, a, b)
+	if isInt(a) and isInt(b) and a >= 1 and b >= 1 and a <= Config.INVENTORY_SLOTS and b <= Config.INVENTORY_SLOTS then
+		Inventory.swap(player, a, b)
+		Inventory.sync(player)
+	end
+end)
+
+R.Craft.OnServerEvent:Connect(function(player, recipeIndex, times)
+	if not isInt(recipeIndex) or not Recipes[recipeIndex] then
+		return
+	end
+	times = isInt(times) and math.clamp(times, 1, 64) or 1
+	for _ = 1, times do
+		if not Inventory.craft(player, Recipes[recipeIndex]) then
+			break
+		end
+	end
+	Inventory.sync(player)
+end)
+
+-- Combat / damage -----------------------------------------------------------
+R.Attack.OnServerEvent:Connect(function(player, model, slot)
+	local st = state[player]
+	local root = rootOf(player)
+	if not st or not root or typeof(model) ~= "Instance" or not model:IsDescendantOf(Mobs.folder) then
+		return
+	end
+	if not model:IsA("Model") or not model.PrimaryPart then
+		return
+	end
+	local now = os.clock()
+	if now - st.lastAttack < 0.35 then
+		return
+	end
+	if (model.PrimaryPart.Position - root.Position).Magnitude > (Config.REACH - 1) * S then
+		return
+	end
+	st.lastAttack = now
+	local toolId = isInt(slot) and slot >= 1 and slot <= 9 and Inventory.slotId(player, slot) or nil
+	Mobs.hit(model, Items.attackDamage(toolId, Config.FIST_DAMAGE), root.Position)
+end)
+
+R.FallDamage.OnServerEvent:Connect(function(player, blocks)
+	if typeof(blocks) ~= "number" or blocks ~= blocks then
+		return
+	end
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local extra = math.clamp(blocks, 0, 80) - Config.FALL_SAFE_BLOCKS
+	if hum and extra > 0 then
+		hum:TakeDamage(math.floor(extra * Config.FALL_DAMAGE_PER_BLOCK))
+	end
+end)
+
+Mobs.start(world)
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">Mobs</string><ProtectedString name="Source"><![CDATA[-- "Gloomlings": blocky night creatures that chase players and fade away in daylight.
+local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Items = require(Shared:WaitForChild("Items"))
+
+local S = Config.BLOCK_SIZE
+local Mobs = {}
+
+local folder = Instance.new("Folder")
+folder.Name = "Mobs"
+folder.Parent = Workspace
+Mobs.folder = folder
+
+local BODY = Color3.fromRGB(46, 36, 66)
+local SKIN = Color3.fromRGB(78, 58, 110)
+local EYES = Color3.fromRGB(170, 255, 120)
+
+local function isDay()
+	local t = Lighting.ClockTime
+	return t >= 6.3 and t < 18
+end
+Mobs.isDay = isDay
+
+local function weldPart(root, name, size, offset, color, material)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.CanCollide = false
+	p.Massless = true
+	p.CFrame = root.CFrame * offset
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = root
+	w.Part1 = p
+	w.Parent = p
+	p.Parent = root.Parent
+	return p
+end
+
+local function buildMob(position)
+	local model = Instance.new("Model")
+	model.Name = "Gloomling"
+
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = Vector3.new(2, 2, 1)
+	root.Transparency = 1
+	root.CFrame = CFrame.new(position)
+	root.Parent = model
+	model.PrimaryPart = root
+
+	weldPart(root, "Torso", Vector3.new(2, 2, 1.2), CFrame.new(), BODY)
+	weldPart(root, "Head", Vector3.new(1.8, 1.8, 1.8), CFrame.new(0, 1.9, 0), SKIN)
+	weldPart(root, "LeftLeg", Vector3.new(0.9, 2, 0.9), CFrame.new(-0.5, -2, 0), BODY)
+	weldPart(root, "RightLeg", Vector3.new(0.9, 2, 0.9), CFrame.new(0.5, -2, 0), BODY)
+	weldPart(root, "LeftArm", Vector3.new(0.8, 2.2, 0.8), CFrame.new(-1.4, 0.1, -0.6) * CFrame.Angles(math.rad(70), 0, 0), SKIN)
+	weldPart(root, "RightArm", Vector3.new(0.8, 2.2, 0.8), CFrame.new(1.4, 0.1, -0.6) * CFrame.Angles(math.rad(70), 0, 0), SKIN)
+	weldPart(root, "LeftEye", Vector3.new(0.35, 0.35, 0.1), CFrame.new(-0.4, 2.05, -0.92), EYES, Enum.Material.Neon)
+	weldPart(root, "RightEye", Vector3.new(0.35, 0.35, 0.1), CFrame.new(0.4, 2.05, -0.92), EYES, Enum.Material.Neon)
+
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R15
+	hum.HipHeight = 2
+	hum.MaxHealth = Config.MOB_HEALTH
+	hum.Health = Config.MOB_HEALTH
+	hum.WalkSpeed = Config.MOB_SPEED
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.BreakJointsOnDeath = false
+	hum.Parent = model
+
+	model.Parent = folder
+	pcall(function()
+		root:SetNetworkOwner(nil)
+	end)
+	return model
+end
+
+local mobs = {} -- model -> state
+
+local function nearestPlayer(pos, maxDist)
+	local best, bestDist = nil, maxDist
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local char = plr.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hrp and hum and hum.Health > 0 then
+			local d = (hrp.Position - pos).Magnitude
+			if d < bestDist then
+				best, bestDist = char, d
+			end
+		end
+	end
+	return best, bestDist
+end
+
+local function trySpawn(world)
+	local plrs = Players:GetPlayers()
+	if #plrs == 0 then
+		return
+	end
+	local plr = plrs[math.random(1, #plrs)]
+	local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+	if not hrp then
+		return
+	end
+	local angle = math.random() * math.pi * 2
+	local dist = (6 + math.random() * 8) * S
+	local pos = hrp.Position + Vector3.new(math.cos(angle) * dist, 0, math.sin(angle) * dist)
+	local bx, bz = math.floor(pos.X / S), math.floor(pos.Z / S)
+	local cx, cz = world.chunkOf(bx, bz)
+	if not world:isRendered(cx, cz) then
+		return
+	end
+	local y, id = world:topSolid(bx, bz)
+	local def = Items.get(id)
+	if not def or def.kind ~= "block" or id == Items.ids.Leaves then
+		return
+	end
+	buildMob(Vector3.new((bx + 0.5) * S, (y + 1) * S + 3.5, (bz + 0.5) * S))
+end
+
+local function updateMob(model, state, now)
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	local root = model.PrimaryPart
+	if not hum or not root or hum.Health <= 0 then
+		return
+	end
+	if root.Position.Y < -50 then
+		model:Destroy()
+		return
+	end
+	if isDay() then
+		hum:TakeDamage(Config.MOB_HEALTH * 0.08)
+	end
+	local target, dist = nearestPlayer(root.Position, 32 * S)
+	if not target then
+		if not nearestPlayer(root.Position, 40 * S) then
+			model:Destroy()
+			return
+		end
+		if now - state.lastWander > 4 then
+			state.lastWander = now
+			local offset = Vector3.new(math.random(-6, 6) * S, 0, math.random(-6, 6) * S)
+			hum:MoveTo(root.Position + offset)
+		end
+		return
+	end
+	local tRoot = target:FindFirstChild("HumanoidRootPart")
+	if dist < 12 * S then
+		hum:MoveTo(tRoot.Position)
+		local flat = root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
+		if flat.Magnitude < 2 and dist > 4 then
+			hum.Jump = true
+		end
+	elseif now - state.lastWander > 3 then
+		state.lastWander = now
+		hum:MoveTo(root.Position + (tRoot.Position - root.Position).Unit * 4 * S)
+	end
+	if dist < 5.5 and now - state.lastAttack > 1 then
+		state.lastAttack = now
+		local tHum = target:FindFirstChildOfClass("Humanoid")
+		if tHum then
+			tHum:TakeDamage(Config.MOB_DAMAGE)
+		end
+	end
+end
+
+-- Called by the server when a player hits a mob.
+function Mobs.hit(model, damage, fromPosition)
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	local root = model.PrimaryPart
+	if not hum or not root or hum.Health <= 0 then
+		return
+	end
+	hum:TakeDamage(damage)
+	local away = (root.Position - fromPosition) * Vector3.new(1, 0, 1)
+	if away.Magnitude > 0.01 then
+		root.AssemblyLinearVelocity = away.Unit * 45 + Vector3.new(0, 28, 0)
+	end
+	for _, p in ipairs(model:GetChildren()) do
+		if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.Material ~= Enum.Material.Neon then
+			local original = p.Color
+			p.Color = Color3.fromRGB(200, 60, 60)
+			task.delay(0.15, function()
+				if p.Parent then
+					p.Color = original
+				end
+			end)
+		end
+	end
+end
+
+function Mobs.start(world)
+	if not Config.MOBS_ENABLED then
+		return
+	end
+	folder.ChildAdded:Connect(function(model)
+		local hum = model:WaitForChild("Humanoid", 5)
+		mobs[model] = { lastAttack = 0, lastWander = 0 }
+		if hum then
+			hum.Died:Connect(function()
+				task.delay(1, function()
+					if model.Parent then
+						model:Destroy()
+					end
+				end)
+			end)
+		end
+	end)
+	folder.ChildRemoved:Connect(function(model)
+		mobs[model] = nil
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(3)
+			if not isDay() and #folder:GetChildren() < Config.MAX_MOBS then
+				local ok, err = pcall(trySpawn, world)
+				if not ok then
+					warn("Mob spawn failed: " .. tostring(err))
+				end
+			end
+		end
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			local now = os.clock()
+			for model, state in pairs(mobs) do
+				if model.Parent then
+					updateMob(model, state, now)
+				end
+			end
+		end
+	end)
+end
+
+return Mobs
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">World</string><ProtectedString name="Source"><![CDATA[-- Voxel storage, part rendering with hidden-block culling, Terrain water, and chunk streaming.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Items = require(Shared:WaitForChild("Items"))
+
+local CS = Config.CHUNK_SIZE
+local H = Config.WORLD_HEIGHT
+local S = Config.BLOCK_SIZE
+local SEA = Config.SEA_LEVEL
+local AIR = Items.AIR
+local WATER = Items.WATER
+local BEDROCK = Items.ids.Bedrock
+local USE_TERRAIN_WATER = (S == 4)
+
+local floor = math.floor
+local readu8 = buffer.readu8
+local writeu8 = buffer.writeu8
+
+-- Lookup tables indexed by block id (0..255)
+local OPAQUE = {}
+local RENDERED = {}
+for id = 0, 255 do
+	OPAQUE[id] = Items.isOpaque(id)
+	RENDERED[id] = Items.isSolid(id)
+end
+
+local NEIGHBOURS = {
+	{ 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 },
+}
+
+local function key(cx, cz)
+	return cx * 100000 + cz
+end
+
+local function index(lx, y, lz)
+	return (y * CS + lz) * CS + lx
+end
+
+local World = {}
+World.__index = World
+
+function World.new(gen)
+	local self = setmetatable({}, World)
+	self.gen = gen
+	self.chunks = {}   -- key -> buffer
+	self.rendered = {} -- key -> { folder, parts = {[index] = Part}, cx, cz, water }
+	self.queue = {}
+	self.folder = Instance.new("Folder")
+	self.folder.Name = "World"
+	self.folder.Parent = Workspace
+	self.terrain = Workspace.Terrain
+	return self
+end
+
+function World.toBlock(pos)
+	return floor(pos.X / S), floor(pos.Y / S), floor(pos.Z / S)
+end
+
+function World.blockCenter(x, y, z)
+	return Vector3.new((x + 0.5) * S, (y + 0.5) * S, (z + 0.5) * S)
+end
+
+function World.chunkOf(x, z)
+	return floor(x / CS), floor(z / CS)
+end
+
+function World:getChunkData(cx, cz)
+	local k = key(cx, cz)
+	local data = self.chunks[k]
+	if not data then
+		data = self.gen:generateChunk(cx, cz)
+		self.chunks[k] = data
+	end
+	return data
+end
+
+function World:getBlock(x, y, z)
+	if y < 0 then
+		return BEDROCK
+	elseif y >= H then
+		return AIR
+	end
+	local cx, cz = floor(x / CS), floor(z / CS)
+	return readu8(self:getChunkData(cx, cz), index(x - cx * CS, y, z - cz * CS))
+end
+
+function World:isExposed(x, y, z)
+	for _, d in ipairs(NEIGHBOURS) do
+		if not OPAQUE[self:getBlock(x + d[1], y + d[2], z + d[3])] then
+			return true
+		end
+	end
+	return false
+end
+
+local function makePart(id, x, y, z)
+	local def = Items.get(id)
+	local p = Instance.new("Part")
+	p.Name = def.name
+	p.Anchored = true
+	p.CanTouch = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Size = Vector3.new(S, S, S)
+	p.CFrame = CFrame.new((x + 0.5) * S, (y + 0.5) * S, (z + 0.5) * S)
+	p.Color = def.color
+	p.Material = def.material
+	if def.transparency then
+		p.Transparency = def.transparency
+		p.CastShadow = false
+	end
+	if def.light then
+		local light = Instance.new("PointLight")
+		light.Range = def.light
+		light.Brightness = 1.6
+		light.Color = def.color
+		light.Shadows = true
+		light.Parent = p
+	end
+	return p
+end
+
+-- Writes Terrain water for every WATER cell of a chunk (or clears it).
+function World:writeWater(cx, cz, data, fill)
+	if not USE_TERRAIN_WATER then
+		return false
+	end
+	local ny = SEA + 1
+	local mats, occ = table.create(CS), table.create(CS)
+	local any = false
+	for x = 1, CS do
+		local mx, ox = table.create(ny), table.create(ny)
+		for y = 1, ny do
+			local my, oy = table.create(CS), table.create(CS)
+			for z = 1, CS do
+				if fill and readu8(data, index(x - 1, y - 1, z - 1)) == WATER then
+					my[z] = Enum.Material.Water
+					oy[z] = 1
+					any = true
+				else
+					my[z] = Enum.Material.Air
+					oy[z] = 0
+				end
+			end
+			mx[y], ox[y] = my, oy
+		end
+		mats[x], occ[x] = mx, ox
+	end
+	if any or not fill then
+		local min = Vector3.new(cx * CS * S, 0, cz * CS * S)
+		local max = Vector3.new((cx + 1) * CS * S, ny * S, (cz + 1) * CS * S)
+		self.terrain:WriteVoxels(Region3.new(min, max), 4, mats, occ)
+	end
+	return any
+end
+
+function World:isRendered(cx, cz)
+	return self.rendered[key(cx, cz)] ~= nil
+end
+
+function World:renderChunk(cx, cz)
+	local k = key(cx, cz)
+	if self.rendered[k] then
+		return
+	end
+	local data = self:getChunkData(cx, cz)
+	-- Neighbour data is needed to cull faces on chunk borders
+	self:getChunkData(cx + 1, cz)
+	self:getChunkData(cx - 1, cz)
+	self:getChunkData(cx, cz + 1)
+	self:getChunkData(cx, cz - 1)
+
+	local folder = Instance.new("Folder")
+	folder.Name = cx .. "," .. cz
+	local parts = {}
+	local bx, bz = cx * CS, cz * CS
+	local LAYER = CS * CS
+
+	for y = 0, H - 1 do
+		for lz = 0, CS - 1 do
+			for lx = 0, CS - 1 do
+				local i = index(lx, y, lz)
+				local id = readu8(data, i)
+				if RENDERED[id] then
+					local exposed
+					if lx > 0 and lx < CS - 1 and lz > 0 and lz < CS - 1 and y > 0 and y < H - 1 then
+						exposed = not (
+							OPAQUE[readu8(data, i - 1)]
+							and OPAQUE[readu8(data, i + 1)]
+							and OPAQUE[readu8(data, i - CS)]
+							and OPAQUE[readu8(data, i + CS)]
+							and OPAQUE[readu8(data, i - LAYER)]
+							and OPAQUE[readu8(data, i + LAYER)]
+						)
+					else
+						exposed = self:isExposed(bx + lx, y, bz + lz)
+					end
+					if exposed then
+						local p = makePart(id, bx + lx, y, bz + lz)
+						p.Parent = folder
+						parts[i] = p
+					end
+				end
+			end
+		end
+	end
+
+	local water = self:writeWater(cx, cz, data, true)
+	folder.Parent = self.folder -- parent last so the whole chunk replicates in one go
+	self.rendered[k] = { folder = folder, parts = parts, cx = cx, cz = cz, water = water }
+end
+
+function World:unloadChunk(cx, cz)
+	local k = key(cx, cz)
+	local r = self.rendered[k]
+	if not r then
+		return
+	end
+	self.rendered[k] = nil
+	r.folder:Destroy()
+	if r.water then
+		self:writeWater(cx, cz, self.chunks[k], false)
+	end
+end
+
+-- Re-check whether a single block should have a part.
+function World:refresh(x, y, z)
+	if y < 0 or y >= H then
+		return
+	end
+	local cx, cz = floor(x / CS), floor(z / CS)
+	local r = self.rendered[key(cx, cz)]
+	if not r then
+		return
+	end
+	local i = index(x - cx * CS, y, z - cz * CS)
+	local id = self:getBlock(x, y, z)
+	local want = RENDERED[id] and self:isExposed(x, y, z)
+	local have = r.parts[i]
+	if have and (not want or have.Name ~= Items.get(id).name) then
+		have:Destroy()
+		r.parts[i] = nil
+		have = nil
+	end
+	if want and not have then
+		local p = makePart(id, x, y, z)
+		p.Parent = r.folder
+		r.parts[i] = p
+	end
+end
+
+function World:setBlock(x, y, z, id)
+	if y < 0 or y >= H then
+		return false
+	end
+	local cx, cz = floor(x / CS), floor(z / CS)
+	local data = self:getChunkData(cx, cz)
+	local i = index(x - cx * CS, y, z - cz * CS)
+	local old = readu8(data, i)
+	if old == id then
+		return false
+	end
+	writeu8(data, i, id)
+
+	if USE_TERRAIN_WATER and self.rendered[key(cx, cz)] then
+		local cf = CFrame.new(World.blockCenter(x, y, z))
+		if id == WATER then
+			self.terrain:FillBlock(cf, Vector3.new(S, S, S), Enum.Material.Water)
+			self.rendered[key(cx, cz)].water = true
+		elseif old == WATER then
+			self.terrain:FillBlock(cf, Vector3.new(S, S, S), Enum.Material.Air)
+		end
+	end
+
+	self:refresh(x, y, z)
+	for _, d in ipairs(NEIGHBOURS) do
+		self:refresh(x + d[1], y + d[2], z + d[3])
+	end
+	return true
+end
+
+-- Breaking next to water lets it flow one block in.
+function World:breakBlock(x, y, z)
+	local newId = AIR
+	if y <= SEA then
+		for _, d in ipairs(NEIGHBOURS) do
+			if d[2] >= 0 and self:getBlock(x + d[1], y + d[2], z + d[3]) == WATER then
+				newId = WATER
+				break
+			end
+		end
+	end
+	return self:setBlock(x, y, z, newId)
+end
+
+-- Highest block that is solid (not air / water). Returns y and id.
+function World:topSolid(x, z)
+	for y = H - 1, 0, -1 do
+		local id = self:getBlock(x, y, z)
+		if id ~= AIR and id ~= WATER then
+			return y, id
+		end
+	end
+	return 0, BEDROCK
+end
+
+-- want / keep: maps key -> {cx, cz, d}. Chunks in want get queued, chunks outside keep are unloaded.
+function World:setStreamTargets(want, keep)
+	local queue = {}
+	for k, entry in pairs(want) do
+		if not self.rendered[k] then
+			table.insert(queue, entry)
+		end
+	end
+	table.sort(queue, function(a, b)
+		return a.d < b.d
+	end)
+	self.queue = queue
+	for k, r in pairs(self.rendered) do
+		if not keep[k] then
+			self:unloadChunk(r.cx, r.cz)
+		end
+	end
+end
+
+function World:step(budget)
+	local start = os.clock()
+	while #self.queue > 0 do
+		local entry = table.remove(self.queue, 1)
+		self:renderChunk(entry.cx, entry.cz)
+		if os.clock() - start > budget then
+			break
+		end
+	end
+end
+
+World.key = key
+return World
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">WorldGen</string><ProtectedString name="Source"><![CDATA[-- Deterministic terrain generator: hills, mountains, beaches, lakes, caves, ore veins and trees.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Items = require(Shared:WaitForChild("Items"))
+
+local I = Items.ids
+local CS = Config.CHUNK_SIZE
+local H = Config.WORLD_HEIGHT
+local SEA = Config.SEA_LEVEL
+local AIR = Items.AIR
+local WATER = Items.WATER
+
+local noise = math.noise
+local floor = math.floor
+local writeu8 = buffer.writeu8
+local readu8 = buffer.readu8
+
+local WorldGen = {}
+WorldGen.__index = WorldGen
+
+function WorldGen.new(seed)
+	local self = setmetatable({}, WorldGen)
+	self.seed = seed
+	-- Offsets keep math.noise away from integer lattice points (where it returns 0)
+	self.ox = (seed % 1000) + 0.371
+	self.oz = (floor(seed / 1000) % 1000) + 0.713
+	return self
+end
+
+local function index(lx, y, lz)
+	return (y * CS + lz) * CS + lx
+end
+WorldGen.index = index
+
+-- Surface height (top solid block y) for a world column.
+function WorldGen:heightAt(wx, wz)
+	local ox, oz = self.ox, self.oz
+	local hills = noise(wx / 96 + ox, wz / 96 + oz, 1.5)
+	local bumps = noise(wx / 32 + ox, wz / 32 + oz, 7.5)
+	local detail = noise(wx / 12 + ox, wz / 12 + oz, 13.5)
+	local mountain = math.max(0, noise(wx / 170 + ox, wz / 170 + oz, 21.5))
+	local h = SEA + 3 + hills * 14 + bumps * 5 + detail * 1.5 + mountain * mountain * 70
+	return math.clamp(floor(h), 3, H - 10)
+end
+
+function WorldGen:isCave(wx, y, wz)
+	local ox, oz = self.ox, self.oz
+	-- Two thin noise "sheets" intersect into winding tunnels
+	local a = noise(wx / 22 + ox, y / 14 + 0.33, wz / 22 + oz)
+	if a > 0.08 or a < -0.08 then
+		return false
+	end
+	local b = noise(wx / 22 + oz + 31.7, y / 14 + 5.17, wz / 22 + ox + 11.3)
+	return b < 0.08 and b > -0.08
+end
+
+local function chunkRng(seed, cx, cz)
+	return Random.new((seed * 7919 + cx * 92837111 + cz * 689287499) % 2147483647)
+end
+
+local function oreVeins(data, rng, oreId, attempts, maxY, size)
+	local STONE = I.Stone
+	for _ = 1, attempts do
+		local x = rng:NextInteger(0, CS - 1)
+		local y = rng:NextInteger(2, maxY)
+		local z = rng:NextInteger(0, CS - 1)
+		for _ = 1, rng:NextInteger(2, size) do
+			if x >= 0 and x < CS and z >= 0 and z < CS and y > 1 and y < H then
+				local i = index(x, y, z)
+				if readu8(data, i) == STONE then
+					writeu8(data, i, oreId)
+				end
+			end
+			local axis = rng:NextInteger(1, 3)
+			local step = rng:NextInteger(0, 1) * 2 - 1
+			if axis == 1 then
+				x = x + step
+			elseif axis == 2 then
+				y = y + step
+			else
+				z = z + step
+			end
+		end
+	end
+end
+
+local function placeTree(data, rng, lx, base, lz)
+	local LOG, LEAVES = I.Log, I.Leaves
+	local trunk = rng:NextInteger(4, 6)
+	if base + trunk + 2 >= H then
+		return
+	end
+	local top = base + trunk -- y of highest log
+	for dy = -2, 1 do
+		local y = top + dy
+		local radius = (dy <= -1) and 2 or 1
+		for dx = -radius, radius do
+			for dz = -radius, radius do
+				local corner = math.abs(dx) == radius and math.abs(dz) == radius
+				if not corner or (radius == 2 and rng:NextNumber() < 0.4) or (dy == -2 and rng:NextNumber() < 0.5) then
+					local i = index(lx + dx, y, lz + dz)
+					if readu8(data, i) == AIR then
+						writeu8(data, i, LEAVES)
+					end
+				end
+			end
+		end
+	end
+	for y = base + 1, top do
+		writeu8(data, index(lx, y, lz), LOG)
+	end
+end
+
+-- Returns a buffer of CS*CS*H block ids for chunk (cx, cz).
+function WorldGen:generateChunk(cx, cz)
+	local data = buffer.create(CS * CS * H)
+	local rng = chunkRng(self.seed, cx, cz)
+	local heights = table.create(CS * CS)
+
+	local BEDROCK, STONE, DIRT, GRASS, SAND, GRAVEL, SNOW =
+		I.Bedrock, I.Stone, I.Dirt, I.Grass, I.Sand, I.Gravel, I.Snow
+
+	for lx = 0, CS - 1 do
+		for lz = 0, CS - 1 do
+			local wx, wz = cx * CS + lx, cz * CS + lz
+			local h = self:heightAt(wx, wz)
+			heights[lz * CS + lx + 1] = h
+			local beach = h <= SEA + 1
+			local snowy = h >= SEA + 22
+			local soil = 3 + rng:NextInteger(0, 1)
+			for y = 0, h do
+				local id
+				if y == 0 or (y <= 2 and rng:NextNumber() < 0.45) then
+					id = BEDROCK
+				elseif y == h then
+					if h < SEA then
+						id = (rng:NextNumber() < 0.4) and GRAVEL or SAND
+					elseif beach then
+						id = SAND
+					elseif snowy then
+						id = SNOW
+					else
+						id = GRASS
+					end
+				elseif y > h - soil then
+					id = beach and SAND or DIRT
+				else
+					id = STONE
+				end
+				-- Caves (never break through the sea floor, may open on dry land)
+				if id ~= BEDROCK and y > 3 and (y < h or h > SEA + 2) and self:isCave(wx, y, wz) then
+					id = AIR
+				end
+				writeu8(data, index(lx, y, lz), id)
+			end
+			for y = h + 1, SEA do
+				writeu8(data, index(lx, y, lz), WATER)
+			end
+		end
+	end
+
+	oreVeins(data, rng, I.CoalOre, 10, 50, 8)
+	oreVeins(data, rng, I.IronOre, 7, 22, 6)
+	oreVeins(data, rng, I.GoldOre, 3, 12, 5)
+	oreVeins(data, rng, I.GemOre, 2, 8, 4)
+	oreVeins(data, rng, I.Gravel, 3, 40, 10)
+
+	for lx = 2, CS - 3 do
+		for lz = 2, CS - 3 do
+			local h = heights[lz * CS + lx + 1]
+			if h > SEA + 1 and readu8(data, index(lx, h, lz)) == GRASS and rng:NextNumber() < 0.014 then
+				placeTree(data, rng, lx, h, lz)
+			end
+		end
+	end
+
+	return data
+end
+
+return WorldGen
+]]></ProtectedString></Properties></Item></Item></Item>
+<Item class="StarterPlayer" referent="RBX00000014"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000013"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000012"><Properties><string name="Name">Client</string></Properties><Item class="LocalScript" referent="RBX00000010"><Properties><string name="Name">Controller</string><ProtectedString name="Source"><![CDATA[-- Blockhaven client: targeting, mining, placing, hotbar input, camera mode, fall damage.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local StarterGui = game:GetService("StarterGui")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Items = require(Shared:WaitForChild("Items"))
+local Recipes = require(Shared:WaitForChild("Recipes"))
+local Hud = require(script.Parent:WaitForChild("Hud"))
+
+local remoteFolder = ReplicatedStorage:WaitForChild("VoxelRemotes")
+local R = {}
+for _, name in ipairs({ "BreakBlock", "PlaceBlock", "SwapSlots", "Craft", "Attack", "FallDamage", "RequestSync", "InventoryUpdate" }) do
+	R[name] = remoteFolder:WaitForChild(name)
+end
+
+local player = Players.LocalPlayer
+local worldFolder = Workspace:WaitForChild("World")
+local mobsFolder = Workspace:WaitForChild("Mobs")
+local S = Config.BLOCK_SIZE
+
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+end)
+
+-- HUD ------------------------------------------------------------------------
+local hud = Hud.new(Items, Recipes)
+hud.onSwap = function(a, b)
+	R.SwapSlots:FireServer(a, b)
+end
+hud.onCraft = function(index, times)
+	R.Craft:FireServer(index, times)
+end
+R.InventoryUpdate.OnClientEvent:Connect(function(slots)
+	hud:setInventory(slots)
+end)
+R.RequestSync:FireServer()
+
+-- Camera ---------------------------------------------------------------------
+local firstPerson = true
+local function applyCamera()
+	if firstPerson then
+		player.CameraMinZoomDistance = 0.5
+		player.CameraMaxZoomDistance = 0.5
+		player.CameraMode = Enum.CameraMode.LockFirstPerson
+	else
+		player.CameraMode = Enum.CameraMode.Classic
+		player.CameraMinZoomDistance = 10
+		player.CameraMaxZoomDistance = 18
+	end
+end
+applyCamera()
+
+-- Targeting ------------------------------------------------------------------
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Include
+rayParams.FilterDescendantsInstances = { worldFolder, mobsFolder }
+rayParams.IgnoreWater = true
+
+local selection = Instance.new("SelectionBox")
+selection.LineThickness = 0.04
+selection.Color3 = Color3.fromRGB(20, 20, 20)
+selection.SurfaceColor3 = Color3.fromRGB(0, 0, 0)
+selection.SurfaceTransparency = 1
+selection.Parent = Workspace.CurrentCamera
+
+local function headPosition()
+	local char = player.Character
+	local head = char and char:FindFirstChild("Head")
+	return head and head.Position
+end
+
+local function getTarget()
+	local head = headPosition()
+	if not head then
+		return nil
+	end
+	local cam = Workspace.CurrentCamera
+	local mouse = UserInputService:GetMouseLocation()
+	local ray = cam:ViewportPointToRay(mouse.X, mouse.Y)
+	local result = Workspace:Raycast(ray.Origin, ray.Direction * 250, rayParams)
+	if not result or (result.Position - head).Magnitude > Config.REACH * S + 1 then
+		return nil
+	end
+	local inst = result.Instance
+	if inst:IsDescendantOf(mobsFolder) then
+		local model = inst
+		while model.Parent ~= mobsFolder do
+			model = model.Parent
+		end
+		return { kind = "mob", model = model }
+	end
+	local id = Items.getByName(inst.Name)
+	if not id then
+		return nil
+	end
+	local p = inst.Position
+	local x, y, z = math.floor(p.X / S), math.floor(p.Y / S), math.floor(p.Z / S)
+	local n = result.Normal
+	return {
+		kind = "block",
+		part = inst,
+		id = id.id,
+		x = x, y = y, z = z,
+		px = x + math.round(n.X), py = y + math.round(n.Y), pz = z + math.round(n.Z),
+	}
+end
+
+-- Input ----------------------------------------------------------------------
+local mining = false
+local breaking = nil -- { x, y, z, progress }
+local cooldown = 0
+local rmbDown = nil  -- { time, position }
+
+local NUMBER_KEYS = {
+	[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3,
+	[Enum.KeyCode.Four] = 4, [Enum.KeyCode.Five] = 5, [Enum.KeyCode.Six] = 6,
+	[Enum.KeyCode.Seven] = 7, [Enum.KeyCode.Eight] = 8, [Enum.KeyCode.Nine] = 9,
+}
+
+local function setSprint(on)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = on and Config.SPRINT_SPEED or Config.WALK_SPEED
+	end
+end
+
+local function placeBlock()
+	local t = getTarget()
+	if not t or t.kind ~= "block" then
+		return
+	end
+	local id = hud:selectedId()
+	if not id or not Items.isPlaceable(id) then
+		return
+	end
+	R.PlaceBlock:FireServer(t.px, t.py, t.pz, hud.selected)
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if input.KeyCode == Enum.KeyCode.E and not UserInputService:GetFocusedTextBox() then
+		hud:setInventoryOpen(not hud.open)
+		mining = false
+		return
+	end
+	if processed or hud.open then
+		return
+	end
+	local key = NUMBER_KEYS[input.KeyCode]
+	if key then
+		hud:setSelected(key)
+	elseif input.KeyCode == Enum.KeyCode.V then
+		firstPerson = not firstPerson
+		applyCamera()
+	elseif input.KeyCode == Enum.KeyCode.LeftControl then
+		setSprint(true)
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+		mining = true
+		local t = getTarget()
+		if t and t.kind == "mob" then
+			R.Attack:FireServer(t.model, hud.selected)
+		end
+	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+		rmbDown = { time = os.clock(), position = UserInputService:GetMouseLocation() }
+		if firstPerson then
+			placeBlock()
+			rmbDown = nil
+		end
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		mining = false
+	elseif input.UserInputType == Enum.UserInputType.MouseButton2 and rmbDown then
+		-- In third person RMB-drag turns the camera, so only a quick click places
+		local moved = (UserInputService:GetMouseLocation() - rmbDown.position).Magnitude
+		if os.clock() - rmbDown.time < 0.3 and moved < 6 and not hud.open then
+			placeBlock()
+		end
+		rmbDown = nil
+	elseif input.KeyCode == Enum.KeyCode.LeftControl then
+		setSprint(false)
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input, processed)
+	if input.UserInputType == Enum.UserInputType.MouseWheel and firstPerson and not hud.open and not processed then
+		local dir = input.Position.Z > 0 and -1 or 1
+		hud:setSelected((hud.selected - 1 + dir) % 9 + 1)
+	end
+end)
+
+-- Per-frame update -------------------------------------------------------------
+RunService.RenderStepped:Connect(function(dt)
+	hud:setCrosshairVisible(firstPerson and not hud.open)
+	cooldown = math.max(0, cooldown - dt)
+
+	local t = (not hud.open) and getTarget() or nil
+	if t and t.kind == "block" then
+		selection.Adornee = t.part
+	else
+		selection.Adornee = nil
+	end
+
+	if mining and t and t.kind == "block" and cooldown <= 0 then
+		if not breaking or breaking.x ~= t.x or breaking.y ~= t.y or breaking.z ~= t.z then
+			breaking = { x = t.x, y = t.y, z = t.z, progress = 0 }
+		end
+		local time = Items.breakTime(t.id, hud:selectedId())
+		breaking.progress = breaking.progress + dt / time
+		if breaking.progress >= 1 then
+			R.BreakBlock:FireServer(t.x, t.y, t.z, hud.selected)
+			breaking = nil
+			cooldown = 0.15
+		end
+	else
+		breaking = nil
+	end
+
+	local p = breaking and breaking.progress or 0
+	hud:setProgress(p)
+	selection.SurfaceTransparency = 1 - 0.55 * p
+end)
+
+-- Fall damage (measured here, applied by the server) ----------------------------
+local function watchCharacter(char)
+	local hum = char:WaitForChild("Humanoid")
+	local root = char:WaitForChild("HumanoidRootPart")
+	hum.WalkSpeed = Config.WALK_SPEED
+	local peak = nil
+	hum.StateChanged:Connect(function(_, new)
+		if new == Enum.HumanoidStateType.Freefall then
+			peak = root.Position.Y
+		elseif new == Enum.HumanoidStateType.Landed and peak then
+			local blocks = (peak - root.Position.Y) / S
+			peak = nil
+			if blocks > Config.FALL_SAFE_BLOCKS then
+				R.FallDamage:FireServer(blocks)
+			end
+		elseif new == Enum.HumanoidStateType.Swimming or new == Enum.HumanoidStateType.Climbing then
+			peak = nil
+		end
+	end)
+	local conn
+	conn = RunService.Heartbeat:Connect(function()
+		if not char.Parent then
+			conn:Disconnect()
+		elseif peak and root.Position.Y > peak then
+			peak = root.Position.Y
+		end
+	end)
+end
+
+if player.Character then
+	task.spawn(watchCharacter, player.Character)
+end
+player.CharacterAdded:Connect(watchCharacter)
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[-- Hotbar, inventory grid, crafting list, crosshair and break-progress UI.
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local Hud = {}
+Hud.__index = Hud
+
+local SLOT = 52
+local GAP = 4
+local FONT = Enum.Font.GothamBold
+
+local function corner(parent, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 6)
+	c.Parent = parent
+	return c
+end
+
+local function stroke(parent, color, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color
+	s.Thickness = thickness
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local function label(parent, text, size, props)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Font = FONT
+	l.Text = text
+	l.TextSize = size
+	l.TextColor3 = Color3.new(1, 1, 1)
+	l.TextStrokeTransparency = 0.5
+	for k, v in pairs(props or {}) do
+		l[k] = v
+	end
+	l.Parent = parent
+	return l
+end
+
+function Hud.new(Items, Recipes)
+	local self = setmetatable({}, Hud)
+	self.Items = Items
+	self.Recipes = Recipes
+	self.slots = {}
+	self.selected = 1
+	self.open = false
+	self.picked = nil
+	self.onSwap = nil   -- function(a, b)
+	self.onCraft = nil  -- function(recipeIndex, times)
+	self.widgets = {}   -- slot index -> list of widgets showing that slot
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "BlockhavenHud"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	self.gui = gui
+
+	self.scales = {}
+
+	-- Crosshair
+	local cross = Instance.new("Frame")
+	cross.Name = "Crosshair"
+	cross.AnchorPoint = Vector2.new(0.5, 0.5)
+	cross.Position = UDim2.fromScale(0.5, 0.5)
+	cross.Size = UDim2.fromOffset(18, 18)
+	cross.BackgroundTransparency = 1
+	cross.Parent = gui
+	for _, size in ipairs({ UDim2.fromOffset(18, 2), UDim2.fromOffset(2, 18) }) do
+		local bar = Instance.new("Frame")
+		bar.AnchorPoint = Vector2.new(0.5, 0.5)
+		bar.Position = UDim2.fromScale(0.5, 0.5)
+		bar.Size = size
+		bar.BorderSizePixel = 0
+		bar.BackgroundColor3 = Color3.new(1, 1, 1)
+		bar.BackgroundTransparency = 0.2
+		bar.Parent = cross
+	end
+	self.crosshair = cross
+
+	-- Break progress bar under the crosshair
+	local progBack = Instance.new("Frame")
+	progBack.AnchorPoint = Vector2.new(0.5, 0)
+	progBack.Position = UDim2.new(0.5, 0, 0.5, 18)
+	progBack.Size = UDim2.fromOffset(60, 6)
+	progBack.BackgroundColor3 = Color3.new(0, 0, 0)
+	progBack.BackgroundTransparency = 0.4
+	progBack.BorderSizePixel = 0
+	progBack.Visible = false
+	progBack.Parent = gui
+	corner(progBack, 3)
+	local progFill = Instance.new("Frame")
+	progFill.Size = UDim2.fromScale(0, 1)
+	progFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	progFill.BorderSizePixel = 0
+	progFill.Parent = progBack
+	corner(progFill, 3)
+	self.progBack, self.progFill = progBack, progFill
+
+	-- Hotbar
+	local hotbar = Instance.new("Frame")
+	hotbar.Name = "Hotbar"
+	hotbar.AnchorPoint = Vector2.new(0.5, 1)
+	hotbar.Position = UDim2.new(0.5, 0, 1, -14)
+	hotbar.Size = UDim2.fromOffset(9 * SLOT + 8 * GAP + 12, SLOT + 12)
+	hotbar.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+	hotbar.BackgroundTransparency = 0.35
+	hotbar.Parent = gui
+	corner(hotbar, 8)
+	self.hotbarSlots = {}
+	for i = 1, 9 do
+		local w = self:makeSlot(hotbar, i, UDim2.fromOffset(6 + (i - 1) * (SLOT + GAP), 6), false)
+		self.hotbarSlots[i] = w
+		label(w.frame, tostring(i), 11, {
+			Position = UDim2.fromOffset(4, 2),
+			Size = UDim2.fromOffset(10, 12),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTransparency = 0.4,
+			ZIndex = 4,
+		})
+	end
+
+	self.itemName = label(gui, "", 18, {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -(SLOT + 34)),
+		Size = UDim2.fromOffset(400, 24),
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	})
+
+	self:buildInventory(gui)
+	self:setSelected(1)
+
+	-- Scale the containers (not the full-screen shade) to the screen size
+	for _, obj in ipairs({ hotbar, self.itemName, self.panel }) do
+		local sc = Instance.new("UIScale")
+		sc.Parent = obj
+		table.insert(self.scales, sc)
+	end
+	local function rescale()
+		local v = Workspace.CurrentCamera.ViewportSize
+		local value = math.clamp(math.min(v.X / 900, v.Y / 560), 0.55, 1.25)
+		for _, sc in ipairs(self.scales) do
+			sc.Scale = value
+		end
+	end
+	rescale()
+	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	return self
+end
+
+-- A slot widget: background, 3D block preview or item badge, count.
+function Hud:makeSlot(parent, index, position, clickable)
+	local frame = Instance.new(clickable and "TextButton" or "Frame")
+	frame.Size = UDim2.fromOffset(SLOT, SLOT)
+	frame.Position = position
+	frame.BackgroundColor3 = Color3.fromRGB(44, 44, 52)
+	frame.BackgroundTransparency = 0.15
+	frame.BorderSizePixel = 0
+	if clickable then
+		frame.Text = ""
+		frame.AutoButtonColor = true
+	end
+	frame.Parent = parent
+	corner(frame, 6)
+	local st = stroke(frame, Color3.fromRGB(90, 90, 100), 1.5)
+
+	local vp = Instance.new("ViewportFrame")
+	vp.Size = UDim2.new(1, -8, 1, -8)
+	vp.Position = UDim2.fromOffset(4, 4)
+	vp.BackgroundTransparency = 1
+	vp.Ambient = Color3.fromRGB(170, 170, 170)
+	vp.LightColor = Color3.new(1, 1, 1)
+	vp.LightDirection = Vector3.new(-0.6, -1, -0.4)
+	vp.ZIndex = 2
+	vp.Parent = frame
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 30
+	cam.CFrame = CFrame.lookAt(Vector3.new(4.2, 3.4, 4.2), Vector3.zero)
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	local cube = Instance.new("Part")
+	cube.Anchored = true
+	cube.Size = Vector3.new(2, 2, 2)
+	cube.TopSurface = Enum.SurfaceType.Smooth
+	cube.BottomSurface = Enum.SurfaceType.Smooth
+	cube.CFrame = CFrame.new()
+	cube.Parent = nil
+
+	local badge = Instance.new("Frame")
+	badge.AnchorPoint = Vector2.new(0.5, 0.5)
+	badge.Position = UDim2.fromScale(0.5, 0.5)
+	badge.Size = UDim2.fromScale(0.72, 0.72)
+	badge.BorderSizePixel = 0
+	badge.Visible = false
+	badge.ZIndex = 2
+	badge.Parent = frame
+	corner(badge, 8)
+	local badgeText = label(badge, "", 12, {
+		Size = UDim2.fromScale(1, 1),
+		TextStrokeTransparency = 0.2,
+		ZIndex = 3,
+	})
+
+	local count = label(frame, "", 14, {
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -4, 1, -2),
+		Size = UDim2.fromOffset(30, 16),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextStrokeTransparency = 0,
+		ZIndex = 4,
+	})
+
+	local w = {
+		frame = frame, stroke = st, viewport = vp, cube = cube,
+		badge = badge, badgeText = badgeText, count = count, index = index,
+	}
+	self.widgets[index] = self.widgets[index] or {}
+	table.insert(self.widgets[index], w)
+	return w
+end
+
+local function drawSlot(Items, w, slot)
+	local def = slot and slot.count > 0 and Items.get(slot.id)
+	if not def then
+		w.cube.Parent = nil
+		w.badge.Visible = false
+		w.count.Text = ""
+		return
+	end
+	if def.kind == "block" then
+		w.badge.Visible = false
+		w.cube.Color = def.color
+		w.cube.Material = def.material
+		w.cube.Transparency = def.transparency and math.min(def.transparency, 0.4) or 0
+		w.cube.Parent = w.viewport
+	else
+		w.cube.Parent = nil
+		w.badge.Visible = true
+		w.badge.BackgroundColor3 = def.color
+		w.badgeText.Text = def.icon or def.name:sub(1, 3):upper()
+	end
+	w.count.Text = slot.count > 1 and tostring(slot.count) or ""
+end
+
+function Hud:buildInventory(gui)
+	local Items, Recipes = self.Items, self.Recipes
+	local gridW = 9 * SLOT + 8 * GAP
+	local panelW = gridW + 24 + 290
+	local panelH = 4 * SLOT + 3 * GAP + 14 + 76
+
+	local shade = Instance.new("TextButton") -- Modal frees the mouse in first person
+	shade.Name = "InventoryShade"
+	shade.Text = ""
+	shade.AutoButtonColor = false
+	shade.Modal = true
+	shade.Size = UDim2.fromScale(1, 1)
+	shade.BackgroundColor3 = Color3.new(0, 0, 0)
+	shade.BackgroundTransparency = 0.5
+	shade.Visible = false
+	shade.ZIndex = 1
+	shade.Parent = gui
+	self.shade = shade
+	shade.MouseButton1Click:Connect(function()
+		self:clearPick()
+	end)
+
+	local panel = Instance.new("Frame")
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.45)
+	panel.Size = UDim2.fromOffset(panelW, panelH)
+	panel.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+	panel.BorderSizePixel = 0
+	panel.Active = true
+	panel.Parent = shade
+	self.panel = panel
+	corner(panel, 10)
+	stroke(panel, Color3.fromRGB(80, 80, 96), 2)
+
+	label(panel, "Inventory", 18, {
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.fromOffset(gridW, 24),
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	label(panel, "Crafting", 18, {
+		Position = UDim2.fromOffset(gridW + 24, 8),
+		Size = UDim2.fromOffset(270, 24),
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	self.hoverLabel = label(panel, "Click two slots to swap them.  Shift-click a recipe to craft 8.", 13, {
+		Position = UDim2.fromOffset(12, panelH - 30),
+		Size = UDim2.fromOffset(panelW - 24, 20),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = Color3.fromRGB(190, 190, 205),
+	})
+
+	-- Slots 10..36 (3 rows), then hotbar 1..9 below a gap
+	for i = 1, 36 do
+		local row, col
+		if i <= 9 then
+			row, col = 3, i - 1
+		else
+			row, col = math.floor((i - 10) / 9), (i - 10) % 9
+		end
+		local y = 40 + row * (SLOT + GAP) + (row == 3 and 10 or 0)
+		local w = self:makeSlot(panel, i, UDim2.fromOffset(12 + col * (SLOT + GAP), y), true)
+		w.frame.MouseButton1Click:Connect(function()
+			self:clickSlot(i)
+		end)
+		w.frame.MouseEnter:Connect(function()
+			local s = self.slots[i]
+			local def = s and s.count > 0 and Items.get(s.id)
+			self.hoverLabel.Text = def and def.name or ""
+		end)
+	end
+
+	local list = Instance.new("ScrollingFrame")
+	list.Position = UDim2.fromOffset(gridW + 24, 40)
+	list.Size = UDim2.fromOffset(278, panelH - 76)
+	list.BackgroundTransparency = 1
+	list.BorderSizePixel = 0
+	list.ScrollBarThickness = 6
+	list.CanvasSize = UDim2.new()
+	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	list.Parent = panel
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 4)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = list
+
+	self.recipeButtons = {}
+	for index, recipe in ipairs(Recipes) do
+		local result = Items.get(recipe.result)
+		local parts = {}
+		for _, ing in ipairs(recipe.ingredients) do
+			table.insert(parts, ing[2] .. " " .. Items.get(ing[1]).name)
+		end
+		local b = Instance.new("TextButton")
+		b.LayoutOrder = index
+		b.Size = UDim2.new(1, -10, 0, 40)
+		b.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+		b.BorderSizePixel = 0
+		b.AutoButtonColor = true
+		b.Font = FONT
+		b.RichText = true
+		b.TextSize = 13
+		b.TextXAlignment = Enum.TextXAlignment.Left
+		b.TextColor3 = Color3.new(1, 1, 1)
+		b.Text = ("  %d× %s\n  <font color=\"#B4B4C8\" size=\"11\">%s</font>"):format(
+			recipe.count, result.name, table.concat(parts, " + "))
+		b.Parent = list
+		corner(b, 6)
+		b.MouseButton1Click:Connect(function()
+			if self.onCraft then
+				local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+					or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+				self.onCraft(index, shift and 8 or 1)
+			end
+		end)
+		self.recipeButtons[index] = b
+	end
+end
+
+function Hud:countOf(id)
+	local n = 0
+	for _, s in ipairs(self.slots) do
+		if s.id == id then
+			n = n + s.count
+		end
+	end
+	return n
+end
+
+function Hud:refreshRecipes()
+	for index, recipe in ipairs(self.Recipes) do
+		local ok = true
+		for _, ing in ipairs(recipe.ingredients) do
+			if self:countOf(ing[1]) < ing[2] then
+				ok = false
+				break
+			end
+		end
+		local b = self.recipeButtons[index]
+		b.BackgroundColor3 = ok and Color3.fromRGB(46, 110, 64) or Color3.fromRGB(46, 46, 54)
+		b.TextTransparency = ok and 0 or 0.45
+		b.LayoutOrder = ok and index or index + 1000 -- craftable recipes float to the top
+	end
+end
+
+function Hud:setInventory(slots)
+	self.slots = slots
+	for index, widgets in pairs(self.widgets) do
+		for _, w in ipairs(widgets) do
+			drawSlot(self.Items, w, slots[index])
+		end
+	end
+	self:refreshRecipes()
+	self:setSelected(self.selected, true)
+end
+
+function Hud:selectedId()
+	local s = self.slots[self.selected]
+	if s and s.count > 0 then
+		return s.id
+	end
+	return nil
+end
+
+function Hud:setSelected(i, quiet)
+	local changed = i ~= self.selected
+	self.selected = i
+	for n, w in ipairs(self.hotbarSlots) do
+		w.stroke.Color = (n == i) and Color3.new(1, 1, 1) or Color3.fromRGB(90, 90, 100)
+		w.stroke.Thickness = (n == i) and 3 or 1.5
+	end
+	if quiet and not changed then
+		return
+	end
+	local id = self:selectedId()
+	local def = id and self.Items.get(id)
+	self.itemName.Text = def and def.name or ""
+	self.itemName.TextTransparency = 0
+	self.itemName.TextStrokeTransparency = 0.5
+	local token = {}
+	self.nameToken = token
+	task.delay(2, function()
+		if self.nameToken == token then
+			self.itemName.TextTransparency = 1
+			self.itemName.TextStrokeTransparency = 1
+		end
+	end)
+end
+
+function Hud:clearPick()
+	if self.picked then
+		for _, w in ipairs(self.widgets[self.picked] or {}) do
+			w.stroke.Color = Color3.fromRGB(90, 90, 100)
+		end
+	end
+	self.picked = nil
+	self:setSelected(self.selected, true)
+end
+
+function Hud:clickSlot(i)
+	if self.picked == nil then
+		local s = self.slots[i]
+		if s and s.count > 0 then
+			self.picked = i
+			for _, w in ipairs(self.widgets[i]) do
+				w.stroke.Color = Color3.fromRGB(255, 210, 80)
+			end
+		end
+	else
+		local a = self.picked
+		self:clearPick()
+		if a ~= i and self.onSwap then
+			self.onSwap(a, i)
+		end
+	end
+end
+
+function Hud:setInventoryOpen(open)
+	self.open = open
+	self.shade.Visible = open
+	if not open then
+		self:clearPick()
+	end
+end
+
+function Hud:setProgress(p)
+	if p and p > 0 then
+		self.progBack.Visible = true
+		self.progFill.Size = UDim2.fromScale(math.clamp(p, 0, 1), 1)
+	else
+		self.progBack.Visible = false
+	end
+end
+
+function Hud:setCrosshairVisible(v)
+	self.crosshair.Visible = v
+end
+
+return Hud
+]]></ProtectedString></Properties></Item></Item></Item></Item>
+</roblox>
