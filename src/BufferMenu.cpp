@@ -81,12 +81,13 @@ bool BufferMenu::init() {
     this->addToggle("buffer-releases", "Buffer Releases", { 10.f, 50.f });
     this->addToggle("block-outside", "Block Off-Window Clicks", { -180.f, 22.f });
     this->addToggle("show-feedback", "Show Click Feedback", { 10.f, 22.f });
+    this->addToggle("show-macro-clicks", "Show Macro Clicks", { -180.f, -6.f });
 
     auto moreBtn = Button::createWithNode(
         ButtonSprite::create("All Settings", "goldFont.fnt", "GJ_button_04.png", 0.55f),
         [](Button*) { geode::openSettingsPopup(Mod::get()); }
     );
-    m_mainLayer->addChildAtPosition(moreBtn, Anchor::Center, { 0.f, -10.f });
+    m_mainLayer->addChildAtPosition(moreBtn, Anchor::Center, { 95.f, -6.f });
 
     // --- Numbers
     this->addNumber("early-window", "Early Window (ms)", 5, 0, 500, { -95.f, -50.f });

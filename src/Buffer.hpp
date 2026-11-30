@@ -18,6 +18,7 @@ struct Config {
     int tps = 240;
     int frameOffset = 0;
     bool showFeedback = true;
+    bool showMacroClicks = false;
 
     static Config& get();
     void reload();
@@ -62,6 +63,12 @@ public:
 
     std::optional<ClickFeedback> takeFeedback();
 
+    // What the replay itself is doing at the current tick (for the macro click indicator)
+    bool twoPlayer() const { return m_twoPlayer; }
+    bool macroHeld(bool p2) const;
+    // Goes up by one every time the replay presses; the UI compares it to spot new clicks
+    int macroPresses(bool p2) const { return m_macroPresses[p2 ? 1 : 0]; }
+
 private:
     struct Event {
         int tick = 0;
@@ -90,6 +97,14 @@ private:
     bool m_twoPlayer = false;
     bool m_injecting = false;
     std::optional<ClickFeedback> m_feedback;
+
+    // Replay playback cursor, independent of the player's clicks
+    bool m_macroHeld[2][4] = {};
+    int m_macroPresses[2] = {};
+    size_t m_macroCursor = 0;
+    int m_macroTick = -1;
+    void resetMacro(int now);
+    void advanceMacro(int now);
 
     int currentTick(GJBaseGameLayer* layer) const;
     int msToTicks(int ms) const;

@@ -6,6 +6,8 @@ Record a macro with **Mega Hack**, then play the level yourself. If your click l
 - **Late clicks** (up to the late window) count as that replay click and fire right away.
 - **Clicks outside the window** go through normally, or are ignored if *Block Off-Window Clicks* is on.
 
+Turn on **Show Macro Clicks** to see a dot light up whenever the replay clicks.
+
 **Controls**
 - **+** turns the buffer on or off while you play
 - **-** opens the menu (there's also a button in the pause menu)

@@ -27,6 +27,7 @@ void Config::reload() {
     tps = std::max(1, static_cast<int>(mod->getSettingValue<int64_t>("tps")));
     frameOffset = static_cast<int>(mod->getSettingValue<int64_t>("frame-offset"));
     showFeedback = mod->getSettingValue<bool>("show-feedback");
+    showMacroClicks = mod->getSettingValue<bool>("show-macro-clicks");
 }
 
 // ---------------------------------------------------------------- InputBuffer
@@ -136,7 +137,40 @@ void InputBuffer::rebuildEvents(GJBaseGameLayer* layer) {
         for (auto& e : m_events) {
             if (e.tick < now) e.used = true;
         }
+        this->resetMacro(now);
     }
+    else {
+        this->resetMacro(-1);
+    }
+}
+
+bool InputBuffer::macroHeld(bool p2) const {
+    for (bool held : m_macroHeld[p2 ? 1 : 0]) {
+        if (held) return true;
+    }
+    return false;
+}
+
+void InputBuffer::resetMacro(int now) {
+    // Jump straight to the replay's state at `now` without counting clicks
+    for (auto& row : m_macroHeld) for (auto& h : row) h = false;
+    m_macroCursor = 0;
+    while (m_macroCursor < m_events.size() && m_events[m_macroCursor].tick <= now) {
+        auto const& e = m_events[m_macroCursor++];
+        if (e.button >= 0 && e.button < 4) m_macroHeld[e.p2 ? 1 : 0][e.button] = e.down;
+    }
+    m_macroTick = now;
+}
+
+void InputBuffer::advanceMacro(int now) {
+    if (now < m_macroTick) return this->resetMacro(now);
+    while (m_macroCursor < m_events.size() && m_events[m_macroCursor].tick <= now) {
+        auto const& e = m_events[m_macroCursor++];
+        int p = e.p2 ? 1 : 0;
+        if (e.button >= 0 && e.button < 4) m_macroHeld[p][e.button] = e.down;
+        if (e.down) m_macroPresses[p]++;
+    }
+    m_macroTick = now;
 }
 
 void InputBuffer::onLevelStart(GJBaseGameLayer* layer) {
@@ -161,6 +195,7 @@ void InputBuffer::onReset(GJBaseGameLayer* layer) {
     for (auto& e : m_events) {
         e.used = e.tick < now - late;
     }
+    this->resetMacro(now - 1);
 }
 
 int InputBuffer::currentTick(GJBaseGameLayer* layer) const {
@@ -297,9 +332,10 @@ bool InputBuffer::onPlayerInput(GJBaseGameLayer* layer, bool down, int button, b
 }
 
 void InputBuffer::onTick(GJBaseGameLayer* layer) {
+    int now = this->currentTick(layer);
+    this->advanceMacro(now);
     if (m_pending.empty()) return;
 
-    int now = this->currentTick(layer);
     std::stable_sort(m_pending.begin(), m_pending.end(), [](auto const& a, auto const& b) {
         return a.tick < b.tick;
     });

@@ -8,7 +8,7 @@
 	},
 	"id": "replaybuffer.replay-input-buffer",
 	"name": "Replay Input Buffer",
-	"version": "v1.0.1",
+	"version": "v1.1.0",
 	"developer": "ReplayBuffer",
 	"description": "Snaps your clicks to a Mega Hack replay when you're within the timing window.",
 	"tags": ["gameplay", "utility"],
@@ -119,6 +119,12 @@
 			"name": "Show Click Feedback",
 			"description": "Show how early or late each click was.",
 			"default": true
+		},
+		"show-macro-clicks": {
+			"type": "bool",
+			"name": "Show Macro Clicks",
+			"description": "Show a dot in the bottom-right that lights up when the <cy>replay</c> clicks and goes dark when it releases. Works even with the buffer off, so you can use it as a timing guide.",
+			"default": false
 		},
 		"title-keys": {
 			"type": "title",

@@ -41,6 +41,12 @@ class $modify(BufferGameLayer, GJBaseGameLayer) {
 class $modify(BufferPlayLayer, PlayLayer) {
     struct Fields {
         CCLabelBMFont* feedback = nullptr;
+
+        // Macro click indicator: one dot per player
+        CCNode* macroRoot = nullptr;
+        CCDrawNode* macroDot[2] = {};
+        int macroDrawn[2] = { -1, -1 }; // -1 = not drawn yet, 0 = released, 1 = held
+        int macroPresses[2] = {};
     };
 
     bool init(GJGameLevel* level, bool dontCreateObjects) {
@@ -58,6 +64,24 @@ class $modify(BufferPlayLayer, PlayLayer) {
         fields->feedback->setID("feedback-label"_spr);
         this->addChild(fields->feedback, 1000);
 
+        fields->macroRoot = CCNode::create();
+        fields->macroRoot->setID("macro-indicator"_spr);
+        fields->macroRoot->setPosition({ winSize.width - 28.f, 28.f });
+        fields->macroRoot->setVisible(false);
+        this->addChild(fields->macroRoot, 1000);
+
+        auto macroLabel = CCLabelBMFont::create("MACRO", "bigFont.fnt");
+        macroLabel->setScale(0.25f);
+        macroLabel->setOpacity(170);
+        macroLabel->setPosition({ 0.f, -17.f });
+        fields->macroRoot->addChild(macroLabel);
+
+        for (int p = 0; p < 2; p++) {
+            fields->macroDot[p] = CCDrawNode::create();
+            fields->macroRoot->addChild(fields->macroDot[p]);
+            fields->macroPresses[p] = InputBuffer::get().macroPresses(p == 1);
+        }
+
         this->schedule(schedule_selector(BufferPlayLayer::updateBufferUI));
         return true;
     }
@@ -67,7 +91,46 @@ class $modify(BufferPlayLayer, PlayLayer) {
         InputBuffer::get().onReset(this);
     }
 
+    void updateMacroIndicator() {
+        auto fields = m_fields.self();
+        if (!fields->macroRoot) return;
+
+        auto& buf = InputBuffer::get();
+        bool show = Config::get().showMacroClicks && buf.hasReplay();
+        fields->macroRoot->setVisible(show);
+        if (!show) return;
+
+        int players = buf.twoPlayer() ? 2 : 1;
+        for (int p = 0; p < 2; p++) {
+            auto dot = fields->macroDot[p];
+            dot->setVisible(p < players);
+            if (p >= players) continue;
+
+            // Side by side in 2-player levels, centered otherwise
+            dot->setPosition({ players == 2 ? (p == 0 ? -12.f : 12.f) : 0.f, 0.f });
+
+            int held = buf.macroHeld(p == 1) ? 1 : 0;
+            if (held != fields->macroDrawn[p]) {
+                fields->macroDrawn[p] = held;
+                dot->clear();
+                ccColor4F fill = held ? ccColor4F { 0.35f, 1.f, 0.45f, 1.f } : ccColor4F { 0.f, 0.f, 0.f, 0.35f };
+                ccColor4F border = held ? ccColor4F { 1.f, 1.f, 1.f, 1.f } : ccColor4F { 1.f, 1.f, 1.f, 0.5f };
+                dot->drawCircle({ 0.f, 0.f }, players == 2 ? 7.f : 9.f, fill, 1.5f, border, 32);
+            }
+
+            // Pop the dot every time the replay presses
+            int presses = buf.macroPresses(p == 1);
+            if (presses != fields->macroPresses[p]) {
+                fields->macroPresses[p] = presses;
+                dot->stopAllActions();
+                dot->setScale(1.45f);
+                dot->runAction(CCEaseOut::create(CCScaleTo::create(0.12f, 1.f), 2.f));
+            }
+        }
+    }
+
     void updateBufferUI(float) {
+        this->updateMacroIndicator();
         auto fb = InputBuffer::get().takeFeedback();
         auto label = m_fields->feedback;
         if (!fb || !label || !Config::get().showFeedback) return;
