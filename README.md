@@ -24,13 +24,13 @@ Releases work the same way, so hold lengths match the replay too. A release only
 
 The menu has every option:
 - **Load** a replay file (shows its click count, fps and format, or the error if it didn't load)
-- Enabled, Buffer Releases, Block Off-Window Clicks, Show Status, Show Click Feedback
+- Enabled, Buffer Releases, Block Off-Window Clicks, Show Click Feedback
 - **Early / Late window (ms)**, default 100 / 100, from 0 to 500
 - **Game TPS**, default 240. Change it only if you use a TPS bypass.
 - **Frame Offset**: shifts the replay by N ticks if snapped clicks are always 1 tick off
 - **All Settings** opens the normal Geode settings page, where the keybinds are.
 
-In a level, the top-left label shows whether the buffer is on. Each click briefly shows `23ms early - snapped`, `8ms late`, `perfect` or `off-window`.
+In a level, each click briefly shows `23ms early - snapped`, `8ms late`, `perfect` or `off-window`.
 
 ## Using it
 

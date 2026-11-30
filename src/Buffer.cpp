@@ -26,7 +26,6 @@ void Config::reload() {
     blockOutside = mod->getSettingValue<bool>("block-outside");
     tps = std::max(1, static_cast<int>(mod->getSettingValue<int64_t>("tps")));
     frameOffset = static_cast<int>(mod->getSettingValue<int64_t>("frame-offset"));
-    showStatus = mod->getSettingValue<bool>("show-status");
     showFeedback = mod->getSettingValue<bool>("show-feedback");
 }
 

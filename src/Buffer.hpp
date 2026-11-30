@@ -17,7 +17,6 @@ struct Config {
     bool blockOutside = false;
     int tps = 240;
     int frameOffset = 0;
-    bool showStatus = true;
     bool showFeedback = true;
 
     static Config& get();

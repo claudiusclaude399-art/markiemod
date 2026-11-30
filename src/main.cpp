@@ -40,7 +40,6 @@ class $modify(BufferGameLayer, GJBaseGameLayer) {
 
 class $modify(BufferPlayLayer, PlayLayer) {
     struct Fields {
-        CCLabelBMFont* status = nullptr;
         CCLabelBMFont* feedback = nullptr;
     };
 
@@ -52,14 +51,6 @@ class $modify(BufferPlayLayer, PlayLayer) {
         auto winSize = CCDirector::get()->getWinSize();
         auto fields = m_fields.self();
 
-        fields->status = CCLabelBMFont::create("", "bigFont.fnt");
-        fields->status->setScale(0.3f);
-        fields->status->setAnchorPoint({ 0.f, 1.f });
-        fields->status->setPosition({ 5.f, winSize.height - 5.f });
-        fields->status->setOpacity(180);
-        fields->status->setID("status-label"_spr);
-        this->addChild(fields->status, 1000);
-
         fields->feedback = CCLabelBMFont::create("", "bigFont.fnt");
         fields->feedback->setScale(0.45f);
         fields->feedback->setPosition({ winSize.width / 2.f, winSize.height - 40.f });
@@ -67,7 +58,6 @@ class $modify(BufferPlayLayer, PlayLayer) {
         fields->feedback->setID("feedback-label"_spr);
         this->addChild(fields->feedback, 1000);
 
-        this->updateBufferStatus();
         this->schedule(schedule_selector(BufferPlayLayer::updateBufferUI));
         return true;
     }
@@ -77,35 +67,7 @@ class $modify(BufferPlayLayer, PlayLayer) {
         InputBuffer::get().onReset(this);
     }
 
-    void updateBufferStatus() {
-        auto status = m_fields->status;
-        if (!status) return;
-
-        auto& cfg = Config::get();
-        auto& buf = InputBuffer::get();
-        status->setVisible(cfg.showStatus);
-
-        if (!buf.hasReplay()) {
-            status->setString(buf.loadError().empty() ? "Input Buffer: no replay loaded" : "Input Buffer: replay failed to load");
-            status->setColor({ 180, 180, 180 });
-        }
-        else if (!cfg.enabled) {
-            status->setString("Input Buffer: OFF");
-            status->setColor({ 255, 110, 110 });
-        }
-        else {
-            auto text = fmt::format(
-                "Input Buffer: ON  (-{} / +{} ms){}",
-                cfg.earlyMs, cfg.lateMs, cfg.blockOutside ? "  strict" : ""
-            );
-            status->setString(text.c_str());
-            status->setColor({ 110, 255, 110 });
-        }
-    }
-
     void updateBufferUI(float) {
-        this->updateBufferStatus();
-
         auto fb = InputBuffer::get().takeFeedback();
         auto label = m_fields->feedback;
         if (!fb || !label || !Config::get().showFeedback) return;

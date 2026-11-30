@@ -8,7 +8,7 @@
 	},
 	"id": "replaybuffer.replay-input-buffer",
 	"name": "Replay Input Buffer",
-	"version": "v1.0.0",
+	"version": "v1.0.1",
 	"developer": "ReplayBuffer",
 	"description": "Snaps your clicks to a Mega Hack replay when you're within the timing window.",
 	"tags": ["gameplay", "utility"],
@@ -113,12 +113,6 @@
 		"title-display": {
 			"type": "title",
 			"name": "Display"
-		},
-		"show-status": {
-			"type": "bool",
-			"name": "Show Status",
-			"description": "Show a small status label while playing.",
-			"default": true
 		},
 		"show-feedback": {
 			"type": "bool",
