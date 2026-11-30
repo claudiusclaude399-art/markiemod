@@ -95,9 +95,16 @@ bool BufferMenu::init() {
     this->addNumber("tps", "Game TPS", 10, 30, 10000, { -95.f, -100.f });
     this->addNumber("frame-offset", "Frame Offset (ticks)", 1, -30, 30, { 95.f, -100.f });
 
+    // Live timing readout so a mismatch between the game and the replay is visible
+    m_debugLabel = makeLabel("", "chatFont.fnt", 0.55f);
+    m_debugLabel->setColor({ 150, 220, 255 });
+    m_mainLayer->addChildAtPosition(m_debugLabel, Anchor::Bottom, { 0.f, 28.f });
+    this->updateDebug(0.f);
+    this->schedule(schedule_selector(BufferMenu::updateDebug), 0.1f);
+
     auto hint = makeLabel("+ toggles the buffer  -  opens this menu  (rebind in All Settings)", "chatFont.fnt", 0.55f);
     hint->setColor({ 200, 200, 200 });
-    m_mainLayer->addChildAtPosition(hint, Anchor::Bottom, { 0.f, 14.f });
+    m_mainLayer->addChildAtPosition(hint, Anchor::Bottom, { 0.f, 12.f });
 
     this->refreshReplayInfo();
     this->refreshFromSettings();
@@ -166,7 +173,7 @@ void BufferMenu::refreshReplayInfo() {
     if (buf.replayName().empty()) {
         m_replayLabel->setString("No replay loaded");
         m_replayLabel->setColor({ 255, 255, 255 });
-        m_replayInfo->setString("Load a Mega Hack replay (.mhr.json / .mhr / .gdr.json)");
+        m_replayInfo->setString("Load a replay (.gdr / .gdr2 / .gdr.json / .mhr / .mhr.json)");
         m_replayInfo->setColor({ 200, 200, 200 });
     }
     else if (!buf.loadError().empty()) {
@@ -187,11 +194,27 @@ void BufferMenu::refreshReplayInfo() {
     m_replayInfo->limitLabelWidth(250.f, 0.7f, 0.1f);
 }
 
+void BufferMenu::updateDebug(float) {
+    auto pl = PlayLayer::get();
+    auto& buf = InputBuffer::get();
+    if (!pl || !buf.hasReplay()) {
+        m_debugLabel->setString("");
+        return;
+    }
+    int now = buf.currentTick(pl);
+    auto next = buf.nextPressTick(now);
+    auto text = next
+        ? fmt::format("Level tick {}  -  next replay click at tick {} (in {} ms)", now, *next,
+            (*next - now) * 1000 / std::max(1, Config::get().tps))
+        : fmt::format("Level tick {}  -  no replay clicks left", now);
+    m_debugLabel->setString(text.c_str());
+}
+
 void BufferMenu::pickReplay() {
     file::FilePickOptions options;
     options.filters = { file::FilePickOptions::Filter {
-        .description = "Mega Hack replays",
-        .files = { "*.mhr", "*.mhr.json", "*.json", "*.gdr.json" },
+        .description = "Replays (GDR / Mega Hack)",
+        .files = { "*.gdr", "*.gdr2", "*.gdr.json", "*.mhr", "*.mhr.json", "*.json" },
     } };
 
     async::spawn(file::pick(file::PickMode::OpenFile, std::move(options)), [](file::PickResult result) {

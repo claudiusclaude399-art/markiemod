@@ -23,6 +23,7 @@ public:
 protected:
     cocos2d::CCLabelBMFont* m_replayLabel = nullptr;
     cocos2d::CCLabelBMFont* m_replayInfo = nullptr;
+    cocos2d::CCLabelBMFont* m_debugLabel = nullptr;
     std::vector<std::pair<std::string, geode::TextInput*>> m_numberInputs;
     std::vector<std::pair<std::string, geode::Toggler*>> m_toggles;
 
@@ -32,4 +33,5 @@ protected:
     void addToggle(std::string key, char const* name, cocos2d::CCPoint pos);
     void addNumber(std::string key, char const* name, int step, int min, int max, cocos2d::CCPoint pos);
     void pickReplay();
+    void updateDebug(float);
 };

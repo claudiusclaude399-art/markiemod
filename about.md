@@ -12,4 +12,4 @@ Turn on **Show Macro Clicks** to see a dot light up whenever the replay clicks.
 - **+** turns the buffer on or off while you play
 - **-** opens the menu (there's also a button in the pause menu)
 
-Supported replays: `.mhr.json` (Mega Hack JSON export), `.mhr` (Mega Hack binary), `.gdr.json`.
+Supported replays: `.gdr`, `.gdr2`, `.gdr.json` (GDR, used by Mega Hack on 2.2), `.mhr`, `.mhr.json`.

@@ -199,7 +199,18 @@ void InputBuffer::onReset(GJBaseGameLayer* layer) {
 }
 
 int InputBuffer::currentTick(GJBaseGameLayer* layer) const {
-    return static_cast<int>(layer->m_gameState.m_currentProgress);
+    // m_currentProgress counts half-steps on newer GD versions, so it can't be
+    // compared to replay frames. Level time works on every version; the +1
+    // matches how other 2.2 bots number GDR frames.
+    // Truncate (with a little slack for float error) so a half-step never rounds up to the next tick
+    return static_cast<int>(std::floor(layer->m_gameState.m_levelTime * Config::get().tps + 1e-4)) + 1;
+}
+
+std::optional<int> InputBuffer::nextPressTick(int now) const {
+    for (auto const& e : m_events) {
+        if (e.down && e.tick >= now) return e.tick;
+    }
+    return std::nullopt;
 }
 
 int InputBuffer::msToTicks(int ms) const {
@@ -290,6 +301,11 @@ bool InputBuffer::onPlayerInput(GJBaseGameLayer* layer, bool down, int button, b
             best = &*it;
             bestDist = dist;
         }
+    }
+
+    if (down) {
+        if (best) log::debug("Press at tick {} matched replay click at tick {}", now, best->tick);
+        else log::debug("Press at tick {}: no replay click within -{}/+{} ticks", now, early, late);
     }
 
     if (down) setMatchedHold(button, p2, best != nullptr);

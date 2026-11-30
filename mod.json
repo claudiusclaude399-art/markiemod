@@ -8,7 +8,7 @@
 	},
 	"id": "replaybuffer.replay-input-buffer",
 	"name": "Replay Input Buffer",
-	"version": "v1.1.0",
+	"version": "v1.2.0",
 	"developer": "ReplayBuffer",
 	"description": "Snaps your clicks to a Mega Hack replay when you're within the timing window.",
 	"tags": ["gameplay", "utility"],
@@ -26,14 +26,14 @@
 		"replay-file": {
 			"type": "file",
 			"name": "Replay File",
-			"description": "The Mega Hack replay to snap to. Supports <cy>.mhr.json</c> (Mega Hack JSON export), <cy>.mhr</c> (Mega Hack binary) and <cy>.gdr.json</c>.",
+			"description": "The Mega Hack replay to snap to. Supports <cy>.gdr</c> / <cy>.gdr2</c> / <cy>.gdr.json</c> (GDR, used by Mega Hack on 2.2) and <cy>.mhr</c> / <cy>.mhr.json</c> (older Mega Hack).",
 			"default": "",
 			"control": {
 				"dialog": "open",
 				"filters": [
 					{
-						"description": "Mega Hack replays",
-						"files": ["*.mhr", "*.mhr.json", "*.json", "*.gdr.json"]
+						"description": "Replays (GDR / Mega Hack)",
+						"files": ["*.gdr", "*.gdr2", "*.gdr.json", "*.mhr", "*.mhr.json", "*.json"]
 					}
 				]
 			}

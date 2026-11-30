@@ -59,6 +59,10 @@ public:
     void onTick(GJBaseGameLayer* layer);
 
     bool isInjecting() const { return m_injecting; }
+
+    // For the debug readout in the menu
+    int currentTick(GJBaseGameLayer* layer) const;
+    std::optional<int> nextPressTick(int now) const;
     bool active() const;
 
     std::optional<ClickFeedback> takeFeedback();
@@ -106,7 +110,6 @@ private:
     void resetMacro(int now);
     void advanceMacro(int now);
 
-    int currentTick(GJBaseGameLayer* layer) const;
     int msToTicks(int ms) const;
     int ticksToMs(int ticks) const;
     void inject(GJBaseGameLayer* layer, bool down, int button, bool p2);
