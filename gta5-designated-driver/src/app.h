@@ -9,7 +9,7 @@ using Vehicle = int; using Blip = int;
 // ---- settings (DesignatedDriver.ini). Everything that breaks a rule is off until the player turns it on.
 struct Config {
     int  speeding = 0;         // 0 keep to the limit, 1 a little over, 2 a lot over, 3 flat out
-    bool cutIn = false;        // overtake and squeeze past queues
+    bool cutIn = false;        // cut through gaps in traffic
     bool breakRules = false;   // run red lights, use the wrong side
     bool keepGoing = true;     // carry on to the next mission objective
     bool unstick = true;       // put a hopelessly stuck car back on the road
@@ -76,11 +76,30 @@ Status status();
 int limitAt(Vec3 p, float* mps);            // the speed limit used for a spot; returns its road flags
 }
 
+struct Body { Entity e = 0; Vec3 pos, vel; float heading = 0, w = 1, l = 2; bool person = false; };   // something solid on the road; w and l are half sizes
+namespace course {          // the road ahead, as a line to measure against
+struct On { float s = 0, d = 0, h = 0, curve = 0; };   // metres along it, metres left of it, its heading and curve there
+bool update(int slot, bool routed); void reset();
+On locate(Vec3 p); Vec3 at(float s, float d);
+const std::vector<Vec3>& points();
+bool firm();                // false when all we have is the way we are pointing
+float open();               // metres until it turns off
+float shifted();            // how far the line has moved sideways under us since last asked
+}
+namespace weave {           // cutting through traffic with our own hands on the wheel
+struct Choice { bool ok = false, clear = false, boxed = false; float speed = 0, gain = 0, shift = 0; };   // gain: metres won over staying put; boxed: no room to be handed back yet
+void reset(); void forget();
+bool usable(); bool on(); bool byStick();
+Choice choose(const std::vector<Body>& bodies, float w, float l, float cap, bool wrongSide);
+void take(); void release();
+bool steer(float target);
+}
+
 namespace ui {
 void reset(); void key(int vk, bool down);
 void poll(); void draw();
 void say(const std::string& title, const std::string& sub);
-void openMenu(); bool menuOpen();
+void openMenu(); bool menuOpen(); bool pedalKeys();
 }
 
 // ---- pure maths, kept apart so it can be tested on its own

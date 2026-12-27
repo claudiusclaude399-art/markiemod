@@ -22,6 +22,7 @@ inline Vec3 GET_BLIP_COORDS(int a0) { return invoke<Vec3>(0x586AFE3FF72D996Eull,
 inline Vec3 GET_BLIP_INFO_ID_COORD(int a0) { return invoke<Vec3>(0xFA7C7F0AADF25D09ull, a0); }
 inline int GET_BLIP_INFO_ID_DISPLAY(int a0) { return invoke<int>(0x1E314167F701DC3Bull, a0); }
 inline int GET_BLIP_INFO_ID_ENTITY_INDEX(int a0) { return invoke<int>(0x4BA4E2553AFEDC2Cull, a0); }
+inline bool GET_CLOSEST_ROAD(float a0, float a1, float a2, float a3, int a4, NVec3* a5, NVec3* a6, void* a7, void* a8, float* a9, bool a10) { return invoke<bool>(0x132F52BBA570FE92ull, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10); }
 inline bool GET_CLOSEST_VEHICLE_NODE(float a0, float a1, float a2, NVec3* a3, int a4, float a5, float a6) { return invoke<bool>(0x240A18690AE96513ull, a0, a1, a2, a3, a4, a5, a6); }
 inline bool GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(float a0, float a1, float a2, NVec3* a3, float* a4, int a5, float a6, float a7) { return invoke<bool>(0xFF071FB798B803B0ull, a0, a1, a2, a3, a4, a5, a6, a7); }
 inline float GET_CONTROL_NORMAL(int a0, int a1) { return invoke<float>(0xEC3C9B8D5327B563ull, a0, a1); }
@@ -29,7 +30,6 @@ inline Vec3 GET_ENTITY_COORDS(int a0, bool a1) { return invoke<Vec3>(0x3FEF770D4
 inline float GET_ENTITY_HEADING(int a0) { return invoke<float>(0xE83D4F9BA2A38914ull, a0); }
 inline float GET_ENTITY_HEIGHT_ABOVE_GROUND(int a0) { return invoke<float>(0x1DD55701034110E5ull, a0); }
 inline Hash GET_ENTITY_MODEL(int a0) { return invoke<Hash>(0x9F47B058362C84B5ull, a0); }
-inline Vec3 GET_ENTITY_ROTATION_VELOCITY(int a0) { return invoke<Vec3>(0x213B91045D09B983ull, a0); }
 inline Vec3 GET_ENTITY_VELOCITY(int a0) { return invoke<Vec3>(0x4805D2B1D8CF94A9ull, a0); }
 inline int GET_FIRST_BLIP_INFO_ID(int a0) { return invoke<int>(0x1BEDE233E6CD2A1Full, a0); }
 inline float GET_FRAME_TIME() { return invoke<float>(0x15C40837039FFAF7ull); }
@@ -47,6 +47,7 @@ inline int GET_PLAYER_GROUP(int a0) { return invoke<int>(0x0D127585F77030AFull, 
 inline bool GET_POS_ALONG_GPS_TYPE_ROUTE(NVec3* a0, bool a1, float a2, int a3) { return invoke<bool>(0xF3162836C28F9DA5ull, a0, a1, a2, a3); }
 inline bool GET_RANDOM_EVENT_FLAG() { return invoke<bool>(0xD2D57F1D764117B1ull); }
 inline int GET_SCRIPT_TASK_STATUS(int a0, Hash a1) { return invoke<int>(0x77F1BEB8863288D5ull, a0, a1); }
+inline int GET_SHAPE_TEST_RESULT(int a0, int* a1, NVec3* a2, NVec3* a3, int* a4) { return invoke<int>(0x3D87450E15D98694ull, a0, a1, a2, a3, a4); }
 inline float GET_VEHICLE_ESTIMATED_MAX_SPEED(int a0) { return invoke<float>(0x53AF99BAA671CA47ull, a0); }
 inline bool GET_VEHICLE_HAS_LANDING_GEAR(int a0) { return invoke<bool>(0xE43701C36CAFF1A4ull, a0); }
 inline int GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(int a0) { return invoke<int>(0xA7C4F2C6E744A550ull, a0); }
@@ -67,6 +68,7 @@ inline bool IS_PLAYER_BEING_ARRESTED(int a0, bool a1) { return invoke<bool>(0x38
 inline bool IS_PLAYER_CONTROL_ON(int a0) { return invoke<bool>(0x49C32D60007AFA47ull, a0); }
 inline bool IS_PLAYER_PLAYING(int a0) { return invoke<bool>(0x5E9564D8246B909Aull, a0); }
 inline bool IS_PLAYER_SWITCH_IN_PROGRESS() { return invoke<bool>(0xD9D2CFFF49FAB35Full); }
+inline bool IS_POINT_ON_ROAD(float a0, float a1, float a2, int a3) { return invoke<bool>(0x125BF4ABFC536B09ull, a0, a1, a2, a3); }
 inline bool IS_SCREEN_FADED_OUT() { return invoke<bool>(0xB16FCE9DDC7BA182ull); }
 inline bool IS_THIS_MODEL_A_BOAT(Hash a0) { return invoke<bool>(0x45A9187928F4B9E3ull, a0); }
 inline bool IS_THIS_MODEL_A_HELI(Hash a0) { return invoke<bool>(0xDCE4334788AF94EAull, a0); }
@@ -84,6 +86,7 @@ inline int PLAYER_PED_ID() { return invoke<int>(0xD80958FC74E988A6ull); }
 inline void PLAY_SOUND_FRONTEND(int a0, const char* a1, const char* a2, bool a3) { invoke<void>(0x67C540AA08E4A6F5ull, a0, a1, a2, a3); }
 inline void SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(int a0, bool a1) { invoke<void>(0x9F8AA94D6D97DBF4ull, a0, a1); }
 inline void SET_CINEMATIC_MODE_ACTIVE(bool a0) { invoke<void>(0xDCF0754AC3D6FD4Eull, a0); }
+inline bool SET_CONTROL_VALUE_NEXT_FRAME(int a0, int a1, float a2) { return invoke<bool>(0xE8A25867FBA3B05Eull, a0, a1, a2); }
 inline void SET_DRIVER_ABILITY(int a0, float a1) { invoke<void>(0xB195FFA8042FC5C3ull, a0, a1); }
 inline void SET_DRIVER_AGGRESSIVENESS(int a0, float a1) { invoke<void>(0xA731F608CA104E3Cull, a0, a1); }
 inline void SET_DRIVE_TASK_CRUISE_SPEED(int a0, float a1) { invoke<void>(0x5C9B84BD7D31D908ull, a0, a1); }
@@ -100,7 +103,9 @@ inline void SET_TEXT_SCALE(float a0, float a1) { invoke<void>(0x07C837F9A01C34C9
 inline void SET_TEXT_WRAP(float a0, float a1) { invoke<void>(0x63145D9C883A1A70ull, a0, a1); }
 inline void SET_VEHICLE_INDICATOR_LIGHTS(int a0, int a1, bool a2) { invoke<void>(0xB5D45264751B7DF0ull, a0, a1, a2); }
 inline bool SET_VEHICLE_ON_GROUND_PROPERLY(int a0, float a1) { return invoke<bool>(0x49733E92263139D1ull, a0, a1); }
+inline void SET_VEHICLE_STEER_BIAS(int a0, float a1) { invoke<void>(0x42A8EC77D5150CBEull, a0, a1); }
 inline bool SHOULD_USE_METRIC_MEASUREMENTS() { return invoke<bool>(0xD3D15555431AB793ull); }
+inline int START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(float a0, float a1, float a2, float a3, float a4, float a5, int a6, int a7, int a8) { return invoke<int>(0x377906D8A31E5586ull, a0, a1, a2, a3, a4, a5, a6, a7, a8); }
 inline void START_VEHICLE_HORN(int a0, int a1, Hash a2, bool a3) { invoke<void>(0x9C8C6504B5B63D2Cull, a0, a1, a2, a3); }
 inline void STOP_BRINGING_VEHICLE_TO_HALT(int a0) { invoke<void>(0x7C06330BFDDA182Eull, a0); }
 inline void TASK_BOAT_MISSION(int a0, int a1, int a2, int a3, float a4, float a5, float a6, int a7, float a8, int a9, float a10, int a11) { invoke<void>(0x15C86013127CE63Full, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11); }

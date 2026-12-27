@@ -14,7 +14,7 @@ dist/DesignatedDriver.asi: $(CORE) src/platform_win.cpp $(HEADERS) $(SHARED)/too
 	$(CROSS)g++ $(FLAGS) -DNDEBUG -DWIN32_LEAN_AND_MEAN -DNOMINMAX -fno-exceptions -fno-rtti -shared -static -s \
 	  -Wl,--no-insert-timestamp -Wl,--exclude-all-symbols -o $@ $(CORE) src/platform_win.cpp build/libshv.a
 
-PARTS = accuracy missions traffic rules control trouble craft menu busy1 busy2 busy3 busy4
+PARTS = accuracy missions traffic rules calm cut control trouble craft menu busy1 busy2 busy3 busy4 dense1 dense2 dense3 dense4
 test: build/sim   # the parts are independent, so they run side by side
 	@rm -f build/*.cov; printf '%s\n' $(PARTS) | xargs -P $$(nproc) -I{} sh -c './build/sim {} > build/{}.txt 2>&1'; r=$$?; \
 	for p in $(PARTS); do cat build/$$p.txt; done; ./build/sim coverage build/*.cov && exit $$r

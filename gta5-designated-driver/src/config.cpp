@@ -12,7 +12,7 @@ namespace {
 struct Field { const char* key; const char* note; int Config::*i; bool Config::*b; int lo, hi; };
 const Field kFields[] = {
     {"Speeding", "0 keep to the limit, 1 about 10 mph over, 2 about 25 mph over, 3 flat out", &Config::speeding, nullptr, 0, 3},
-    {"CutInLine", "1 overtakes and squeezes past queues", nullptr, &Config::cutIn, 0, 1},
+    {"CutInLine", "1 weaves through traffic and dives for gaps", nullptr, &Config::cutIn, 0, 1},
     {"BreakTrafficRules", "1 runs red lights and may use the wrong side of the road", nullptr, &Config::breakRules, 0, 1},
     {"KeepGoingInMissions", "1 carries on to the next objective by itself", nullptr, &Config::keepGoing, 0, 1},
     {"UnstickCar", "1 may put a hopelessly stuck car back on the road", nullptr, &Config::unstick, 0, 1},

@@ -23,7 +23,7 @@ std::string why;
 
 // obstruction bookkeeping
 Entity blocker = 0, passing = 0; int blockedAt = 0, passUntil = 0, hornAt = 0, tries = 0;
-int signal = 0, slot = -1, stillAt = 0; bool boxedIn = false, makeRoom = false;
+int signal = 0, stillAt = 0, handAt = 0, quietAt = 0, noteAt = 0; bool boxedIn = false, makeRoom = false;
 
 struct Size { float w, l; };
 std::map<Hash, Size> sizes;
@@ -43,11 +43,11 @@ bool held(int c) { return N::IS_CONTROL_PRESSED(0, c) || N::IS_DISABLED_CONTROL_
 void enter(St s) { st = s; since = F.now; }
 
 int styleFlags() {
-    int f = Drive::StopForCars | Drive::StopForPeople | Drive::AroundObjects | Drive::ShortcutLinks;
+    int f = Drive::StopForCars | Drive::StopForPeople | Drive::AroundParked | Drive::AroundObjects | Drive::ShortcutLinks | Drive::ChangeLanes;   // with lights, how the game's own traffic drives
     if (goal.offRoad > 8 || (N::IS_WAYPOINT_ACTIVE() && goal.roadKnown)) f |= Drive::SwitchedOffRoads;   // alleys, car parks and tracks
-    if (cfg.cutIn) f |= Drive::Swerve | Drive::AroundParked | Drive::ChangeLanes;
+    if (cfg.cutIn) { f |= Drive::Swerve; f &= ~Drive::StopForCars; }   // planSpeed still brakes for them
     if (cfg.breakRules) f |= Drive::WrongWay | Drive::AroundPeople; else f |= Drive::StopAtLights;
-    if (F.now < passUntil) f |= Drive::AroundParked | Drive::AroundPeople | Drive::ChangeLanes;
+    if (F.now < passUntil) f |= Drive::AroundPeople;
     return f;
 }
 
@@ -62,6 +62,7 @@ void setSignal(int s) {   // 1 left, 2 right, 0 none
 }
 
 void letGo() {   // take our hands off everything
+    weave::release();
     if (veh && N::DOES_ENTITY_EXIST(veh)) {
         unhalt(); setSignal(0);
         if (F.veh == veh) { N::CLEAR_PED_TASKS(F.me); N::CLEAR_PRIMARY_VEHICLE_TASK(veh); }
@@ -72,9 +73,10 @@ void letGo() {   // take our hands off everything
 }
 
 void takeWheel() {
-    taskHash = 0; sent = -1; cap = F.speed; handsOff = false; touchAt = 0; tries = 0; moveAt = stillAt = F.now; boxedIn = false; nearest = 1e9f; slot = -1; landing = false; travel = 0; distAt = 0;
+    taskHash = 0; sent = -1; cap = F.speed; handsOff = false; touchAt = 0; tries = 0; moveAt = stillAt = F.now; boxedIn = false; nearest = 1e9f; landing = false; travel = 0; distAt = 0;
     N::SET_DRIVER_ABILITY(F.me, 1.f);
-    N::SET_DRIVER_AGGRESSIVENESS(F.me, 0.f);
+    N::SET_DRIVER_AGGRESSIVENESS(F.me, cfg.cutIn ? 1.f : 0.3f);
+    course::reset(); weave::reset(); handAt = 0;
     if (cfg.cinematic) N::SET_CINEMATIC_MODE_ACTIVE(true);
 }
 
@@ -86,6 +88,7 @@ void locateRoad() {
     if (!ok) return;
     goal.road = toVec(out); goal.roadKnown = true;
     goal.offRoad = flat(goal.road, goal.pos);
+    if (goal.offRoad > 2 && N::IS_POINT_ON_ROAD(goal.pos.x, goal.pos.y, goal.road.z, veh)) { goal.road = {goal.pos.x, goal.pos.y, goal.road.z}; goal.offRoad = 0; }   // nodes can be far apart: between two of them is still on the road
     if (goal.pos.z == 0 && flat(goal.pos, F.pos) < 280) {   // the ground is only known once that part of the map is loaded
         float z = 0;
         if (N::GET_GROUND_Z_FOR_3D_COORD(goal.pos.x, goal.pos.y, goal.road.z + 25, &z, false, false) && z != 0) goal.pos.z = z;
@@ -116,71 +119,68 @@ void issue() {
 }
 
 // ---- what is ahead
-struct Path { Vec3 p[24]; int n = 0; };   // the route in 8 m steps
-constexpr float kStep = 8.f;
-
-bool sampleRoute(int s, Path& r) {
-    r.n = 0;
-    for (int i = 0; i < 24; ++i) {
-        NVec3 v{};
-        if (!N::GET_POS_ALONG_GPS_TYPE_ROUTE(&v, true, kStep * float(i), s)) break;
-        Vec3 p = toVec(v);
-        if (i == 0 ? flat(p, F.pos) > 45 : flat(p, r.p[i - 1]) > kStep * 1.6f) break;   // not a route starting at us: ignore it
-        r.p[r.n++] = p;
+std::vector<Body> around;   // every car and person near us
+void lookAround() {
+    around.clear();
+    int64_t a[65] = {64};
+    int n = N::GET_PED_NEARBY_VEHICLES(F.me, a);
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 1; i <= n && i <= 64; ++i) {
+            int e = int(a[i]);
+            if (!e || e == veh || e == F.me || !N::DOES_ENTITY_EXIST(e) || (pass && N::IS_PED_IN_ANY_VEHICLE(e, false))) continue;
+            Vec3 p = N::GET_ENTITY_COORDS(e, true);
+            if (std::fabs(p.z - F.pos.z) > 3.5f + 0.06f * flat(p, F.pos) || flat(p, F.pos) > 180) continue;   // on a bridge above or below
+            Size s = pass ? Size{0.35f, 0.35f} : sizeOf(e);
+            around.push_back({e, p, N::GET_ENTITY_VELOCITY(e), N::GET_ENTITY_HEADING(e), s.w, s.l, pass == 1});
+        }
+        if (!pass) { a[0] = 64; n = N::GET_PED_NEARBY_PEDS(F.me, a, -1); }
     }
-    return r.n >= 4 && flat(r.p[0], r.p[r.n - 1]) > kStep;
-}
-void readRoute(Path& r) {
-    if (goal.kind == Kind::Cruise) { r.n = 0; return; }
-    int want = goal.kind == Kind::Objective ? 1 : 0;
-    if (slot >= 0 && sampleRoute(slot, r)) return;
-    for (int i = 0; i < 3; ++i) if (sampleRoute((want + i) % 3, r)) { slot = (want + i) % 3; return; }
-    slot = -1; r.n = 0;
 }
 
-struct Lead { Entity e = 0; float gap = 1e9f, v = 0; bool person = false; };
+struct Lead { Entity e = 0; float gap = 1e9f, v = 0, off = 0; bool person = false; const char* how = ""; };
 
-// Nearest thing we would hit, following the curve we are on, including anyone about to cross our path.
+// How we keep our distance: brake at `b`, `react` seconds late, and stop `room` metres short.
+struct Manners { float b, react, room; };
+Manners manners() { return cfg.cutIn ? Manners{5.5f, 0.3f, 2.2f} : Manners{4.f, 0.45f, 2.6f}; }
+
+// The thing that limits us most, judged along the road and in our own lane. People on the pavement, parked cars,
+// and traffic going the other way are none of our business until they are really in the way.
 Lead lookAhead() {
     Lead best; float bestCap = 1e9f;
-    Vec3 fwd = headingDir(F.heading), left = leftOf(fwd);
-    Size me = sizeOf(veh);
-    float spin = F.speed > 3 ? N::GET_ENTITY_ROTATION_VELOCITY(veh).z / F.speed : 0;
-    auto consider = [&](Entity e, bool person) {
-        if (e == veh || e == F.me || !N::DOES_ENTITY_EXIST(e)) return;
-        Vec3 d = N::GET_ENTITY_COORDS(e, true) - F.pos;
-        if (std::fabs(d.z) > 3.5f) return;   // on a bridge above or below
-        float y = d.dot(fwd), x = d.dot(left);
-        if (y < 0 || y > 110) return;
-        Size s = person ? Size{0.35f, 0.35f} : sizeOf(e);
-        float turn = (N::GET_ENTITY_HEADING(e) - F.heading) / kDeg, c = std::fabs(std::cos(turn)), sn = std::fabs(std::sin(turn));
-        float hw = c * s.w + sn * s.l, hl = c * s.l + sn * s.w;
-        Vec3 v = N::GET_ENTITY_VELOCITY(e);
-        float vy = v.dot(fwd), vx = v.dot(left), gap = std::fmax(0.f, y - me.l - hl), room = me.w + hw + (person ? 0.7f : 0.3f);
-        float off = x - 0.5f * spin * y * y;
-        bool in = std::fabs(off) < room;
-        if (in && vy < -3 && gap > 25) in = false;   // oncoming traffic seen across a bend
-        if (!in && std::fabs(vx) > 0.4f && off * vx < 0) {   // crossing: will we be there at the same time?
-            float tIn = (std::fabs(off) - room) / std::fabs(vx), tOut = (std::fabs(off) + room) / std::fabs(vx);
+    course::On me = course::locate(F.pos); Size mine = sizeOf(veh); Manners m = manners();
+    bool lost = !course::firm() || std::fabs(me.d) > 14 || std::fabs(wrapDeg(F.heading - me.h)) > 50;   // not lined up with the road: just look past the bonnet
+    Vec3 fwd = headingDir(F.heading);
+    float reach = lost ? 25.f : std::fmin(110.f, 20 + F.speed * F.speed / m.b);
+    for (const Body& b : around) {
+        float y, x, road;
+        if (lost) { Vec3 d = b.pos - F.pos; y = d.dot(fwd); x = d.dot(leftOf(fwd)); road = F.heading; }
+        else { course::On o = course::locate(b.pos); y = o.s - me.s; x = o.d - me.d; road = o.h; }
+        if (y < 0 || y > reach + b.l) continue;
+        float turn = wrapDeg(b.heading - road) / kDeg, c = std::fabs(std::cos(turn)), sn = std::fabs(std::sin(turn));
+        float hw = c * b.w + sn * b.l, hl = c * b.l + sn * b.w;
+        Vec3 u = headingDir(road); float vy = b.vel.dot(u), vx = b.vel.dot(leftOf(u));
+        float gap = std::fmax(0.f, y - mine.l - hl), room = mine.w + hw + (b.person ? 0.45f : 0.1f), off = std::fabs(x);
+        bool parked = !b.person && b.vel.len() < 0.3f && N::IS_VEHICLE_SEAT_FREE(b.e, -1, false);
+        if (parked) room = mine.w + c * b.w + 0.5f * sn * b.l - 0.4f;   // the game's driver steers round one that only sticks out a little
+        bool in = off < room; const char* how = "in the way";
+        if (in && !b.person && vy < -2 && gap > 12) in = false;   // coming towards us: they keep to their side, we keep to ours
+        bool across = b.person ? std::fabs(vx) > 0.5f : std::fabs(vx) > 1.5f && sn > 0.4f;
+        if (!in && across && x * vx < 0) {   // crossing: will we be there at the same time?
+            float tIn = (off - room) / std::fabs(vx), tOut = (off + room) / std::fabs(vx);
             float meet = std::fmax(0.f, gap + std::fmin(0.f, vy) * tIn);   // where our paths cross, not where they are now
-            float v0 = std::fmax(F.speed, 3.f), mine = meet / v0, through = (meet + 2 * (me.l + hl)) / v0;
-            if (tIn < 4 && tIn < through + 0.4f && tOut > mine - 0.4f) { in = true; vy = 0; gap = meet; }
+            float v0 = std::fmax(F.speed, 3.f), then = meet / v0, through = (meet + 2 * (mine.l + hl)) / v0;
+            if (tIn < (b.person ? 2.2f : 3.f) && tIn < through + 0.2f && tOut > then - 0.2f && (!b.person || N::IS_POINT_ON_ROAD(b.pos.x, b.pos.y, b.pos.z, veh))) { in = true; vy = 0; gap = meet; how = "crossing"; }
         }
-        if (!in) return;
-        float lead = std::fmax(0.f, vy), can = plan::follow(gap, lead);
-        if (can < bestCap) { bestCap = can; best = {e, gap, lead, person}; }
-    };
-    int64_t near[33] = {32};
-    int n = N::GET_PED_NEARBY_VEHICLES(F.me, near);
-    for (int i = 1; i <= n && i <= 32; ++i) consider(int(near[i]), false);
-    int64_t people[33] = {32};
-    n = N::GET_PED_NEARBY_PEDS(F.me, people, -1);
-    for (int i = 1; i <= n && i <= 32; ++i) if (int(people[i]) && !N::IS_PED_IN_ANY_VEHICLE(int(people[i]), false)) consider(int(people[i]), true);
+        if (!in) continue;
+        float lead = std::fmax(0.f, vy), can = plan::follow(gap, lead, m.b, m.react, b.person ? 3.f : m.room);
+        if (can < bestCap) { bestCap = can; best = {b.e, gap, lead, x, b.person, how}; }
+    }
     return best;
 }
 
-bool lightAhead(const Path& r) {   // is there a set of lights just in front of us?
-    for (int i = 0; i < r.n && i < 4; ++i) { float v; if (limitAt(r.p[i], &v) & Road::Light) return true; }
+bool lightAhead() {   // is there a set of lights just in front of us?
+    float s = course::locate(F.pos).s, v;
+    for (float d : {4.f, 12.f, 20.f, 26.f}) { Vec3 p = course::at(s + d, 0); if (limitAt(p, &v) & Road::Light) return true; }
     return N::IS_VEHICLE_STOPPED_AT_TRAFFIC_LIGHTS(veh);
 }
 
@@ -201,81 +201,133 @@ bool clearBehind() {
     return true;
 }
 
+bool nearLights(float within) {
+    float s = course::locate(F.pos).s, v;
+    for (float d = 0; d < within; d += 9) if (limitAt(course::at(s + d, 0), &v) & Road::Light) return true;
+    return false;
+}
+
 float speedingOver() { return cfg.speeding == 1 ? 4.5f : cfg.speeding == 2 ? 11.2f : 0.f; }
+
+// The most the road itself allows: limits, bends, lights and the end of the trip.
+float roadSpeed(bool routed) {
+    const std::vector<Vec3>& p = course::points();
+    float top = std::fmax(8.f, N::GET_VEHICLE_ESTIMATED_MAX_SPEED(veh) * 0.92f);
+    auto allowed = [&](float lim) { return std::fmin(top, cfg.speeding == 3 ? 200.f : lim + speedingOver()); };
+    float s = course::locate(F.pos).s, end = 0, here;
+    for (size_t i = 0; i + 1 < p.size(); ++i) end += flat(p[i], p[i + 1]);
+    end -= s;
+    limitAt(F.pos, &here);
+    // Alleys and car parks sit right beside the road. A low limit only counts when the road ahead agrees with it.
+    float lim[16]; int fl[16], n = 0;
+    if (routed) for (; n < 16 && float(n) * 10 < end; ++n) fl[n] = limitAt(course::at(s + float(n) * 10, 0), &lim[n]);
+    limit = n > 1 ? std::fmax(here, std::fmin(lim[0], lim[1])) : here;
+    float can = allowed(limit), late = cfg.speeding == 3 ? 5.f : 3.2f;   // how hard we brake for things we can see coming
+    for (int i = 1; i + 1 < n; ++i) {
+        float d = 10 * float(i);
+        can = std::fmin(can, plan::slowTo(d - 4, allowed(std::fmax(lim[i], lim[i + 1])), late));
+        if (!cfg.breakRules && (fl[i] & Road::GiveWay) && !(fl[i] & (Road::Highway | Road::Light))) can = std::fmin(can, plan::slowTo(d - 6, 8.f, late));
+    }
+
+    float grip = cfg.speeding == 3 ? 7.f : cfg.speeding == 2 ? 5.5f : cfg.speeding == 1 || cfg.cutIn ? 4.8f : 4.f;
+    int turn = 0;
+    if (routed) for (float d = 0; d < 150 && d + 14 < end; d += 6) {   // heading change over 24 m, so one kink in a gentle curve is not a hairpin
+        auto way = [&](float a) { return dirHeading(course::at(s + a + 3, 0) - course::at(s + a - 3, 0)); };
+        float bend = std::fabs(wrapDeg(way(d + 12) - way(d - 12)));
+        if (bend > 6) can = std::fmin(can, plan::slowTo(d - 9, std::fmax(5.f, plan::corner(18 / (bend / kDeg), grip)), late));
+        float corner = wrapDeg(way(d + 12) - way(d - 12));
+        if (!turn && bend > 38 && d < 45) turn = corner > 0 ? 1 : 2;
+    }
+    float askew = std::fabs(wrapDeg(course::locate(F.pos).h - F.heading));
+    if (routed && askew > 25) can = std::fmin(can, askew > 110 ? 5.f : std::fmax(5.f, plan::corner(10, grip)));   // still turning: finish it before putting the foot down
+    if (cfg.signals) setSignal(turn);
+
+    if (goal.kind != Kind::Cruise) {
+        Vec3 to = st == St::Final || goal.offRoad <= 8 ? goal.pos : goal.road;
+        float left = flat(to, F.pos);
+        if (routed && left > 25) left = std::fmax(left, end > 150 ? 200.f : end);   // near on the map can still be a long way round
+        if (left < 120) can = std::fmin(can, plan::slowTo(left - 4, 2.2f, cfg.speeding == 3 ? 3.6f : 2.6f));
+        if (st == St::Final) can = std::fmin(can, 7.f);
+    }
+    return can;
+}
+
+void noteStop(const Lead& l) {   // so the log can tell us what it stopped for
+    if (F.now - noteAt < 3000) return;
+    noteAt = F.now;
+    logLine("%s: %s %s, %.0f m ahead, %.1f m %s, doing %.0f mph (we did %.0f) at %.0f %.0f%s", why.c_str(), l.person ? "person" : "car", l.how, double(l.gap), double(std::fabs(l.off)), l.off > 0 ? "left" : "right",
+            double(l.v * 2.237f), double(F.speed * 2.237f), double(F.pos.x), double(F.pos.y), course::firm() ? "" : ", no road line");
+}
+
+void takeHands() {   // from the game's driver to ours
+    unhalt(); setSignal(0);
+    N::CLEAR_PED_TASKS(F.me); N::CLEAR_PRIMARY_VEHICLE_TASK(veh);
+    taskHash = 0; sent = -1; quietAt = 0; weave::take();
+}
+void giveBack(int wait) { weave::release(); handAt = F.now + wait; moveAt = F.now; cap = std::fmax(cap, std::fmin(F.speed, 60.f)); issue(); }
 
 // The most we may do at this moment, as the lowest of every reason to slow down.
 void planSpeed() {
     why.clear();
-    Path r; readRoute(r);
-    float top = std::fmax(8.f, N::GET_VEHICLE_ESTIMATED_MAX_SPEED(veh) * 0.92f);
-    auto allowed = [&](float lim) { return std::fmin(top, cfg.speeding == 3 ? 200.f : lim + speedingOver()); };
-    int road = limitAt(F.pos, &limit);
-    float can = allowed(limit);
-    (void)road;
+    bool routed = course::update(goal.kind == Kind::Objective ? 1 : 0, goal.kind != Kind::Cruise);
+    float can = roadSpeed(routed);
+    lookAround();
 
-    // the route ahead: lower limits, junctions, corners
-    float grip = cfg.speeding == 3 ? 5.5f : cfg.speeding == 2 ? 4.4f : 3.0f;
-    int turn = 0;
-    if (r.n > 3 && std::fabs(wrapDeg(dirHeading(r.p[3] - r.p[1]) - F.heading)) > 55) can = std::fmin(can, 4.5f);   // turning round: keep it tight
-    int join = 1;
-    while (join + 1 < r.n && std::fabs(wrapDeg(dirHeading(r.p[join + 1] - r.p[join]) - dirHeading(r.p[join] - r.p[join - 1]))) < 1) ++join;
-    ++join;
-    for (int i = 1; i < r.n; ++i) {
-        float d = kStep * float(i);
-        if (i % 2 == 0 || i < 5) {
-            float lim; int fl = limitAt(r.p[i], &lim);
-            can = std::fmin(can, plan::slowTo(d - 6, allowed(lim)));
-            if (!cfg.breakRules && !(fl & Road::Highway) && (fl & (Road::Light | Road::GiveWay | Road::Junction)))
-                can = std::fmin(can, plan::slowTo(d - 8, fl & Road::GiveWay ? 5.f : fl & Road::Light ? 11.f + speedingOver() / 2 : 10.f + speedingOver() / 2));
+    // cutting through: worth it when someone holds us up and there is a way past
+    if (cfg.cutIn && (st == St::Driving || weave::on()) && weave::usable()) {
+        float need = std::fmax(16.f, F.speed * 1.5f), toGo = goal.kind == Kind::Cruise ? 1e9f : flat(goal.offRoad > 8 && goal.roadKnown ? goal.road : goal.pos, F.pos);
+        bool lights = !cfg.breakRules && nearLights(F.speed * F.speed / 8 + 12);
+        bool open = course::open() > need && toGo > std::fmax(25.f, F.speed * F.speed / 7) && !lights;
+        bool closing = false;
+        if (!open && weave::on() && course::open() > 10) {   // time to hand over: ease off until there is nobody beside us
+            can = std::fmin(can, plan::slowTo(course::open() - 10, 5.f, 5.f));
+            closing = true;
         }
-        if (i >= join && i + 1 < r.n) {
-            // The route starts with a straight hop from our lane to the middle of the road. That is not a bend, so skip the
-            // hop and compare the road just after it with the way the car is pointing.
-            float in = i == join ? F.heading : dirHeading(r.p[i] - r.p[i - 1]);
-            if (i == join) d -= kStep;
-            float bend = wrapDeg(dirHeading(r.p[i + 1] - r.p[i]) - in);
-            if (std::fabs(bend) > 4) can = std::fmin(can, plan::slowTo(d - 5, std::fmax(4.5f, plan::corner(kStep / (std::fabs(bend) / kDeg), grip))));
-            float corner = i + 2 < r.n ? wrapDeg(dirHeading(r.p[i + 2] - r.p[i + 1]) - in) : bend;
-            if (!turn && std::fabs(corner) > 38 && d < 45) turn = corner > 0 ? 1 : 2;
-        }
-    }
-    if (cfg.signals) setSignal(turn);
+        if (open || closing) {
+            Size me = sizeOf(veh);
+            weave::Choice c = weave::choose(around, me.w, me.l, can, cfg.breakRules);
+            if (weave::on()) {
+                if (!c.clear) quietAt = F.now;
+                if (c.ok || F.speed > 2) {
+                    cap = c.speed;
+                    if (cap > 1.5f && F.speed < 1 && F.now - moveAt > 2500) giveBack(3000);
+                    else if (!c.boxed && std::fabs(c.shift) < 0.7f && (closing || F.now - quietAt > 1100)) giveBack(400);
+                    else why = "Cutting through";
+                    return;
+                }
+                giveBack(1500);
+            } else if (F.now > handAt && c.ok && c.gain > 4 && F.now > passUntil) { takeHands(); quietAt = F.now; cap = c.speed; why = "Cutting through"; return; }
+        } else if (weave::on()) giveBack(300);
+    } else if (weave::on()) giveBack(300);
 
     // other people
-    Lead lead = lookAhead();
+    Lead lead = lookAhead(); Manners m = manners();
     bool stopped = F.speed < 0.6f;
     if (lead.e) {
-        float safe = plan::follow(lead.gap, lead.v, 3.f, 0.7f, lead.person ? 3.5f : 3.f);
-        bool squeeze = (cfg.cutIn && !lead.person) || (F.now < passUntil && lead.e == passing);
-        bool past = F.now < passUntil && lead.e == passing;
-        if (squeeze && lead.gap > (past ? 0.6f : 1.5f)) safe = std::fmax(safe, lead.gap > 6 ? 5.f : past ? 2.f : 3.f);
+        bool past = (F.now < passUntil && lead.e == passing) || (!lead.person && lead.v < 0.5f && lead.gap > 2.5f && N::IS_VEHICLE_SEAT_FREE(lead.e, -1, false));   // nobody in it: slow down and steer round
+        float safe = plan::follow(lead.gap, lead.v, m.b, m.react, lead.person ? 3.f : cfg.cutIn && lead.v < 1 ? 5.f : m.room);   // when cutting in, leave room to swing out
+        if (past && lead.gap > 0.6f) safe = std::fmax(safe, lead.gap > 6 ? 6.f : 2.5f);
         if (safe < can) { can = safe; why = lead.person ? "Letting someone cross" : lead.v > 1 ? "Following traffic" : "Waiting for traffic"; }
         float need = (F.speed * F.speed - lead.v * lead.v) / (2 * std::fmax(lead.gap - 0.8f, 0.1f));
-        if (need > 6.f && F.speed > lead.v + 1 && !(past && F.speed < 2.6f && lead.gap > 0.6f)) { halt(std::fmax(lead.gap - 1.2f, 0.5f)); can = 0; why = "Braking hard"; }
+        if (need > 8.f && F.speed > lead.v + 1 && !(past && F.speed < 2.6f && lead.gap > 0.6f)) { halt(std::fmax(lead.gap - 1.2f, 0.5f)); can = 0; why = "Braking hard"; }
+        if (can < 1.5f && F.speed > 2) noteStop(lead);
     }
     if (!stopped) stillAt = F.now;
-    bool light = stopped && !cfg.breakRules && F.now - stillAt < 50000 && lightAhead(r);   // no light stays red this long: past that, we are stuck
+    bool light = stopped && !cfg.breakRules && F.now - stillAt < 50000 && lightAhead();   // no light stays red this long: past that, we are stuck
     if (light) why = "Waiting at the lights";
 
-    // someone broken down, parked in the lane or just not moving: wait a fair while, sound the horn, then go round
+    // someone broken down, parked in the lane or just not moving: wait a bit, sound the horn, then go round
     if (lead.e && stopped && lead.gap < 9 && lead.v < 0.5f && F.now > passUntil) {
         if (lead.e != blocker) { blocker = lead.e; blockedAt = F.now; }
         bool dead = lead.person ? N::IS_ENTITY_DEAD(lead.e, false) : N::IS_VEHICLE_SEAT_FREE(lead.e, -1, false);
-        int patience = dead ? 2500 : light || (!lead.person && N::IS_VEHICLE_STOPPED_AT_TRAFFIC_LIGHTS(lead.e)) ? 60000 : lead.person ? 14000 : 16000;
+        bool queue = light || (!cfg.breakRules && !lead.person && N::IS_VEHICLE_STOPPED_AT_TRAFFIC_LIGHTS(lead.e));
+        int patience = dead ? 1200 : queue ? 60000 : cfg.cutIn && !lead.person ? 1500 : 8000;
         if (!dead && F.now - blockedAt > patience / 2 && F.now - hornAt > 6000 && patience < 60000) { hornAt = F.now; N::START_VEHICLE_HORN(veh, 350, 0, false); }
         if (F.now - blockedAt > patience) { passing = lead.e; passUntil = F.now + 14000; blocker = 0; makeRoom = lead.gap < 7 && clearBehind(); }
         moveAt = F.now;
     } else if (!lead.e || lead.v > 1) blocker = 0;
     if (light) moveAt = F.now;
     boxedIn = lead.e && stopped && !light && F.now - stillAt > 7000;
-
-    // the end of the trip
-    if (goal.kind != Kind::Cruise) {
-        Vec3 end = st == St::Final || goal.offRoad <= 8 ? goal.pos : goal.road;
-        float left = flat(end, F.pos);
-        if (left < 120) can = std::fmin(can, plan::slowTo(left - 4, 2.2f, 2.0f));
-        if (st == St::Final) can = std::fmin(can, 7.f);
-    }
     cap = can;
 }
 
@@ -298,6 +350,8 @@ bool takenOver() {
     if (ride == Ride::Heli || ride == Ride::Plane) {
         in = held(C::ThrottleUp) || held(C::ThrottleDown) || held(C::YawL) || held(C::YawR);
         if (!F.keyboard) in = in || std::fabs(N::GET_CONTROL_NORMAL(0, C::Roll)) > 0.4f || std::fabs(N::GET_CONTROL_NORMAL(0, C::Pitch)) > 0.4f;   // the mouse also moves these
+    } else if (weave::on() || F.now < handAt) {   // we are working the pedals ourselves, so look at controls that share the same keys and triggers
+        in = std::fabs(N::GET_CONTROL_NORMAL(0, weave::byStick() ? C::MoveLR : C::Steer)) > 0.35f || held(C::ThrottleUp) || held(C::ThrottleDown) || held(C::Handbrake) || ui::pedalKeys();
     } else in = std::fabs(N::GET_CONTROL_NORMAL(0, C::Steer)) > 0.35f || held(C::Gas) || held(C::Brake) || held(C::Handbrake);
     if (!in) { handsOff = true; touchAt = 0; return false; }
     if (!handsOff) return false;   // still holding on from before we started
@@ -368,9 +422,14 @@ void onRoad() {
         } else if (goal.entity && left < 12) { cap = 0; }
     }
 
-    if (!taskHash) issue();
+    if (!taskHash && !weave::on()) issue();
     if (F.now - planAt > 80) { planAt = F.now; planSpeed(); }
     if (goal.entity && flat(goal.pos, F.pos) < 12) { cap = 0; why = "Keeping close"; moveAt = F.now; }
+    if (weave::on()) {
+        if (!weave::steer(cap)) giveBack(0);
+        if (F.speed > 1.2f || cap < 1.5f) moveAt = F.now;
+        return;
+    }
     if (makeRoom) {   // back up a little first, or there is no room to swing out
         makeRoom = false; unhalt();
         N::TASK_VEHICLE_TEMP_ACTION(F.me, veh, 3, 1700);
@@ -477,7 +536,7 @@ int limitAt(Vec3 p, float* mps) {
     return f;
 }
 
-void reset() { st = St::Off; goal = {}; veh = 0; halted = false; signal = 0; taskHash = 0; sizes.clear(); blocker = passing = 0; passUntil = 0; doneBlip = 0; hornAt = 0; why.clear(); }
+void reset() { st = St::Off; goal = {}; veh = 0; halted = false; signal = 0; taskHash = 0; sizes.clear(); course::reset(); weave::forget(); handAt = 0; blocker = passing = 0; passUntil = 0; doneBlip = 0; hornAt = 0; why.clear(); }
 bool on() { return st != St::Off && st != St::Waiting; }
 bool waiting() { return st == St::Waiting; }
 
@@ -518,7 +577,7 @@ void interrupt() {   // a cutscene or similar: let go, but remember we were on a
     if (resume) { enter(St::Waiting); doneBlip = 0; } else st = St::Off;
 }
 
-void settingsChanged() { if (on() && ride != Ride::Road) taskHash = 0; planAt = 0; if (!cfg.signals && on()) setSignal(0); if (on()) N::SET_CINEMATIC_MODE_ACTIVE(cfg.cinematic); }
+void settingsChanged() { if (on() && ride == Ride::Road) N::SET_DRIVER_AGGRESSIVENESS(F.me, cfg.cutIn ? 1.f : 0.3f); if (on() && ride != Ride::Road) taskHash = 0; planAt = 0; if (!cfg.signals && on()) setSignal(0); if (on()) N::SET_CINEMATIC_MODE_ACTIVE(cfg.cinematic); }
 
 void update() {
     if (st == St::Off) return;

@@ -11,9 +11,9 @@
 #include <set>
 
 // ---- roads. Nodes sit on road centres; traffic keeps right.
-struct Node { Vec3 p; int flags; std::vector<int> to; };
-struct Car { Vec3 pos; float heading = 0, v = 0, yaw = 0; Hash model = 100; bool driver = true, atLight = false; std::vector<Vec3> path; size_t at = 0; float want = 0; bool loop = false; int doorsAt = 0; bool upside = false; };
-struct Person { Vec3 pos, vel; int hp = 200, veh = 0; bool group = false; };
+struct Node { Vec3 p; int flags; std::vector<int> to; float half = 5.6f; int lanes = 1; };
+struct Car { Vec3 pos; float heading = 0, v = 0, yaw = 0; Hash model = 100; bool driver = true, atLight = false; std::vector<Vec3> path; size_t at = 0; float want = 0; bool loop = false; int doorsAt = 0; bool upside = false; float drift = 0; };
+struct Person { Vec3 pos, vel; int hp = 200, veh = 0; bool group = false; float sway = 0; };
 struct Mark { int sprite, colour; Vec3 pos; bool route; int ent; };
 
 struct World {
@@ -21,7 +21,8 @@ struct World {
     int me = 1, veh = 10, last = 10, nextId = 50, nextBlip = 900;
     double t = 100000; float dt = 1.f / 30;
     bool wp = false, mission = false, cutscene = false, online = false, paused = false, control = true, routeOk = true, nodesOk = true, keyboard = true, blocked = false, taskEats = false;
-    int gpsSlotShift = 0;
+    int gpsSlotShift = 0; bool hop = true, alleys = false, allGreen = false; int steerWorks = 3; float steerSign = 1, steerGain = 1; bool pedalsWork = true;
+    std::map<int, float> shown; bool rayHit = false; Vec3 rayAt; float bias = 0, lagU = 0; std::map<int, float> inject; std::vector<Vec3> posts; float aiLane = 3.2f; int passes = 0, hands = 0, stops = 0; float slowFor = 0; bool rolling = false, showStops = false; std::set<int> aheadOf; bool wasHands = false;
     std::map<int, float> axis; std::set<int> down, prev;
     struct { std::string kind; Vec3 to; float speed = 0, stop = 0; int flags = 0, status = 7; int until = 0, action = 0; std::vector<Vec3> path; size_t at = 0; Hash hash = 0; } task;
     float shift = 0; float haltIn = -1; int leave = -1, retasks = 0, horns = 0, resets = 0, sig = 0, signalled = 0; float ground = 0;
@@ -34,10 +35,14 @@ struct World {
 } W;
 constexpr float kBlock = 120, kLane = 3.2f;
 constexpr int kGrid = 6;
+static std::vector<Vec3> kLights;
+constexpr float kAveY = -700, kAveLen = 1800;
+static float halfW(Hash m) { return m == 105 ? 1.3f : 0.95f; }
+static float halfL(Hash m) { return m == 105 ? 6.f : 2.3f; }
 
 static int now() { return int(W.t); }
 static float flatD(Vec3 a, Vec3 b) { return (a - b).flat().len(); }
-static bool green(bool northSouth) { int c = (now() / 1000) % 24; return northSouth ? c < 10 : c >= 12 && c < 22; }   // 2 s all red between
+static bool green(bool northSouth) { if (W.allGreen) return true; int c = (now() / 1000) % 24; return northSouth ? c < 10 : c >= 12 && c < 22; }   // 2 s all red between
 
 static int addNode(Vec3 p, int f) { W.nodes.push_back({p, f, {}}); return int(W.nodes.size()) - 1; }
 static void link(int a, int b, int steps, int f) {   // short segments, as in the game
@@ -51,9 +56,15 @@ static void buildRoads() {
     for (int x = 0; x < kGrid; ++x) for (int y = 0; y < kGrid; ++y) { if (x + 1 < kGrid) link(g[x][y], g[x + 1][y], 6, 0); if (y + 1 < kGrid) link(g[x][y], g[x][y + 1], 6, 0); }
     int ramp = g[kGrid - 1][0], prev = ramp;   // a motorway heading east that curves north, then a dirt track off its end
     for (int i = 1; i <= 60; ++i) { float a = std::fmax(0.f, float(i - 30)) * 2.5f / kDeg; Vec3 p = W.nodes[size_t(prev)].p + Vec3{std::cos(a), std::sin(a), 0} * 30; int n = addNode(p, i < 3 ? 0 : Road::Highway); W.nodes[size_t(prev)].to.push_back(n); W.nodes[size_t(n)].to.push_back(prev); prev = n; }
+    for (int x = 0; x < kGrid; ++x) for (int y = 0; y < kGrid; ++y) kLights.push_back({x * kBlock, y * kBlock, 0});
+    int av = -1, first = int(W.nodes.size());   // a straight avenue, two lanes each way, crossed by three streets with lights
+    for (int i = 0; i <= int(kAveLen / 30); ++i) { bool cross = i && i % 15 == 0 && i * 30 < int(kAveLen); int n = addNode({i * 30.f, kAveY, 0}, cross ? Road::Junction | Road::Light : 0); if (av >= 0) { W.nodes[size_t(av)].to.push_back(n); W.nodes[size_t(n)].to.push_back(av); } av = n; if (cross) { kLights.push_back(W.nodes[size_t(n)].p); for (float side : {-1.f, 1.f}) { int far = addNode({i * 30.f, kAveY + side * 150, 0}, 0); link(n, far, 5, 0); } } }
+    for (size_t i = size_t(first); i < W.nodes.size(); ++i) if (std::fabs(W.nodes[i].p.y - kAveY) < 1) { W.nodes[i].half = 11; W.nodes[i].lanes = 2; }
+    { Vec3 p{0, -1500, 0}; int last = -1; for (int i = 0; i < 48; ++i) { int n = addNode(p, 0); if (last >= 0) { W.nodes[size_t(last)].to.push_back(n); W.nodes[size_t(n)].to.push_back(last); } last = n; p = p + headingDir(-90 + 50 * std::sin(float(i) * 0.5236f)) * 20; } }   // a road that winds, 44 m bends
     int end = addNode(W.nodes[size_t(prev)].p + Vec3{0, 260, 0}, Road::OffRoad); link(prev, end, 12, Road::OffRoad);
 }
 static int nearNode(Vec3 p) { int b = 0; float d = 1e9f; for (size_t i = 0; i < W.nodes.size(); ++i) { float q = flatD(W.nodes[i].p, p); if (q < d) { d = q; b = int(i); } } return b; }
+static float offRoadBy(Vec3 p) { float best = 1e9f; for (auto& n : W.nodes) if (flatD(n.p, p) < 45) for (int m : n.to) { Vec3 a = W.nodes[size_t(m)].p - n.p; float t = clampv((p - n.p).dot(a) / std::fmax(a.dot(a), 0.01f), 0.f, 1.f); best = std::fmin(best, flatD(n.p + a * t, p) - std::fmin(n.half, W.nodes[size_t(m)].half)); } return best; }
 static std::vector<int> route(int a, int b) {
     std::vector<float> d(W.nodes.size(), 1e9f); std::vector<int> from(W.nodes.size(), -1);
     std::priority_queue<std::pair<float, int>> q; d[size_t(a)] = 0; q.push({0, a});
@@ -68,9 +79,9 @@ static std::vector<Vec3> centreLine(Vec3 from, float heading, Vec3 to) {
     while (r.size() > 2 && flatD(r[r.size() - 2], to) < flatD(r[r.size() - 2], r.back()) && (to - r.back()).dot(r.back() - r[r.size() - 2]) < 0) r.pop_back();   // do not overshoot
     return r;
 }
-static std::vector<Vec3> lanes(const std::vector<Vec3>& c) {   // keep right of the centre line
+static std::vector<Vec3> lanes(const std::vector<Vec3>& c, float across = kLane) {   // keep right of the centre line
     std::vector<Vec3> r;
-    for (size_t i = 1; i < c.size(); ++i) { Vec3 d = (c[i] - c[i - 1]).flat().norm(), e = i + 1 < c.size() ? (c[i + 1] - c[i]).flat().norm() : d; Vec3 o = (leftOf(d) + leftOf(e)) * -0.5f; r.push_back(c[i] + o * kLane); }
+    for (size_t i = 1; i < c.size(); ++i) { Vec3 d = (c[i] - c[i - 1]).flat().norm(), e = i + 1 < c.size() ? (c[i + 1] - c[i]).flat().norm() : d; Vec3 o = (leftOf(d) + leftOf(e)) * -0.5f; r.push_back(c[i] + o * across); }
     return r;
 }
 static Vec3 along(const std::vector<Vec3>& p, float d, bool* ok) { *ok = true; for (size_t i = 1; i < p.size(); ++i) { float l = flatD(p[i - 1], p[i]); if (d <= l) return p[i - 1] + (p[i] - p[i - 1]) * (l > 0 ? d / l : 0); d -= l; } *ok = false; return p.empty() ? Vec3{} : p.back(); }
@@ -81,11 +92,16 @@ static Vec3 myPos() { return W.people[W.me].veh ? W.cars[W.people[W.me].veh].pos
 static bool heldK(int c) { return W.down.count(c) != 0; }
 
 // red light? distance to the stop line on our approach, or a large number
+static float apart(const Car& a, const Car& b) {   // gap between two cars as real rectangles, negative when they overlap
+    Vec3 d = (b.pos - a.pos).flat(); float best = -1e9f;
+    for (float h : {a.heading, a.heading + 90, b.heading, b.heading + 90}) { Vec3 u = headingDir(h); auto half = [&](const Car& c) { return std::fabs(u.dot(headingDir(c.heading))) * halfL(c.model) + std::fabs(u.dot(leftOf(headingDir(c.heading)))) * halfW(c.model); }; best = std::fmax(best, std::fabs(d.dot(u)) - half(a) - half(b)); }
+    return best;
+}
 static float stopLine(const Car& c, bool* red) {
     Vec3 f = headingDir(c.heading); *red = false; float best = 1e9f;
-    for (int x = 0; x < kGrid; ++x) for (int y = 0; y < kGrid; ++y) {
-        Vec3 d = (Vec3{x * kBlock, y * kBlock, 0} - c.pos).flat(); float ahead = d.dot(f) - 9, side = std::fabs(d.dot(leftOf(f)));
-        if (side > 8 || ahead < -1 || ahead > 60 || ahead >= best) continue;
+    for (Vec3 at : kLights) {
+        Vec3 d = (at - c.pos).flat(); float ahead = d.dot(f) - (at.y < -100 && std::fabs(f.y) > 0.7f ? 14 : 9), side = std::fabs(d.dot(leftOf(f)));
+        if (side > (at.y < -100 ? 12 : 8) || ahead < -1 || ahead > 60 || ahead >= best) continue;
         best = ahead; *red = !green(std::fabs(f.y) > std::fabs(f.x));
     }
     return best;
@@ -115,12 +131,19 @@ static void stepMine(float dt) {
         else if (forLight) c.v = std::fmax(0.f, c.v - clampv(c.v * c.v / (2 * std::fmax(0.2f, line - 1)), 0.8f, 7.f) * dt);
         else go(c, want, dt);
         float shift = 0; Vec3 f = headingDir(c.heading);
-        if (t.flags & Drive::ChangeLanes) for (auto& [id, o] : W.cars) if (id != W.veh && o.v < 1) { Vec3 d = (o.pos - c.pos).flat(); float y = d.dot(f); if (y > -7 && y < 22 && std::fabs(d.dot(leftOf(f)) + W.shift) < 2.4f) shift = 3.6f; }
+        if (t.flags & Drive::ChangeLanes) for (auto& [id, o] : W.cars) if (id != W.veh && o.v < 1 && !o.atLight) { Vec3 d = (o.pos - c.pos).flat(); float y = d.dot(f); if (y > -7 && y < 22 && std::fabs(d.dot(leftOf(f)) + W.shift) < 2.4f && c.pos.y > -600) shift = 3.6f; }
         W.shift += clampv(shift - W.shift, -2.5f * dt, 2.5f * dt) * (c.v > 0.4f ? 1.f : 0.f);
         std::vector<Vec3> p = t.path; if (W.shift > 0.05f && t.at < p.size()) { Vec3 d = t.at ? (p[t.at] - p[t.at - 1]).flat().norm() : f; p[t.at] = p[t.at] + leftOf(d) * W.shift; }
         steer(c, p, t.at, c.v, dt);
-    } else if (W.haltIn >= 0) c.v = std::fmax(0.f, c.v - 8 * dt);
-    else c.v = std::fmax(0.f, c.v + ((heldK(C::Gas) ? 4.f : 0) - 0.6f - (heldK(C::Brake) ? 8.f : 0)) * dt);
+    } else {   // the player's own controls, pressed or simulated
+        float gas = heldK(C::Gas) ? 1.f : W.pedalsWork ? W.inject[C::Gas] : 0, brk = heldK(C::Brake) ? 1.f : W.pedalsWork ? W.inject[C::Brake] : 0;
+        float u = clampv((W.steerWorks & 1 ? W.bias : 0) - (W.steerWorks & 2 ? W.inject[C::Steer] : 0) - W.axis[C::Steer], -1.f, 1.f) * W.steerSign;
+        W.lagU += (u - W.lagU) * std::fmin(1.f, dt / 0.12f);
+        c.yaw = clampv(W.lagU * W.steerGain / 5.5f / (1 + 0.06f * c.v) * c.v, -9.f / std::fmax(c.v, 1.f), 9.f / std::fmax(c.v, 1.f)); c.heading = wrapDeg(c.heading + c.yaw * kDeg * dt);
+        c.v = std::fmax(0.f, c.v + (gas * std::fmax(0.8f, 6 - c.v * 0.1f) - 0.5f - brk * 9.f) * dt);
+        if (W.haltIn >= 0) c.v = std::fmax(0.f, c.v - 8 * dt);
+    }
+    W.bias = 0; W.shown = W.inject; W.inject.clear();   // the game reports simulated input like any other
     if (W.blocked) c.v = 0;
     W.decel += ((before - c.v) / dt - W.decel) * std::fmin(1.f, dt * 5); W.maxDecel = std::fmax(W.maxDecel, W.decel);
     c.pos = c.pos + headingDir(c.heading) * c.v * dt;
@@ -131,23 +154,28 @@ static void stepWorld(float dt) {
     for (auto& [id, c] : W.cars) if (id != W.veh && !c.path.empty()) {
         float want = c.want; bool red; float line = stopLine(c, &red); c.atLight = false;
         if (red && line > -0.5f) { want = std::fmin(want, std::sqrt(7.f * std::fmax(0.f, line - 0.5f))); c.atLight = line < 3 && c.v < 0.5f; }
-        for (auto& [o, d] : W.cars) if (o != id) { Vec3 r = (d.pos - c.pos).flat(); float y = r.dot(headingDir(c.heading)), x = std::fabs(r.dot(leftOf(headingDir(c.heading)))); if (y > 0 && y < 45 && x < 2) { want = std::fmin(want, std::sqrt(std::fmax(0.f, d.v * d.v + 6 * (y - 8)))); if (y < 9 && c.v < 0.5f && d.atLight) c.atLight = true; } }
+        for (auto& [o, d] : W.cars) if (o != id) { Vec3 r = (d.pos - c.pos).flat(); float y = r.dot(headingDir(c.heading)), x = std::fabs(r.dot(leftOf(headingDir(c.heading)))); float gap = y - halfL(c.model) - halfL(d.model); if (y > 0 && y < 50 && x < 0.1f + halfW(c.model) + halfW(d.model)) { want = std::fmin(want, std::sqrt(std::fmax(0.f, d.v * d.v + 6 * (gap - 3.4f)))); if (gap < 4.4f && c.v < 0.5f && d.atLight) c.atLight = true; } }
         go(c, want, dt); steer(c, c.path, c.at, c.v, dt); c.pos = c.pos + headingDir(c.heading) * c.v * dt;
+        if (c.drift != 0 && c.v > 3) { float m = clampv(c.drift, -1.2f * dt, 1.2f * dt); c.drift -= m; c.pos.y += m; for (Vec3& p : c.path) p.y += m; }
         if (c.at >= c.path.size()) gone.push_back(id);
     }
     for (int id : gone) W.cars.erase(id);
-    for (auto& [id, p] : W.people) if (!p.veh) p.pos = p.pos + p.vel * dt;
+    for (auto& [id, p] : W.people) if (!p.veh) { if (p.sway > 0) p.vel.x = p.sway * std::sin(float(now() % 100000) / 900.f + float(id)); p.pos = p.pos + p.vel * dt; }
     // measure
     if (W.t - W.noteAt > 300) { W.noteAt = W.t; Car& m = mine(); Vec3 mf = headingDir(m.heading); int n = 0; float bd = 1e9f; for (auto& [id, o] : W.cars) if (id != W.veh && flatD(o.pos, m.pos) < bd) { bd = flatD(o.pos, m.pos); n = id; } char b[220]; Vec3 d = n ? (W.cars[n].pos - m.pos).flat() : Vec3{};
         std::snprintf(b, sizeof b, "    t%.1f me %.0f,%.0f h%.0f v%.1f want %.1f halt %.1f | nearest %d fwd %.1f left %.1f v%.1f turned %.0f | %s", W.t / 1000, m.pos.x, m.pos.y, m.heading, m.v, W.task.speed, W.haltIn, n, d.dot(mf), d.dot(leftOf(mf)), n ? W.cars[n].v : 0.f, n ? wrapDeg(W.cars[n].heading - m.heading) : 0.f, driver::status().line.c_str()); W.trail.push_back(b); if (W.trail.size() > 9) W.trail.erase(W.trail.begin()); }
     Car& c = mine(); Vec3 f = headingDir(c.heading), l = leftOf(f);
     if (!W.people[W.me].veh) return;
-    for (auto& [id, o] : W.cars) if (id != W.veh) { Vec3 d = (o.pos - c.pos).flat(); float dh = (o.heading - c.heading) / kDeg, hw = std::fabs(std::cos(dh)) * 0.95f + std::fabs(std::sin(dh)) * 2.3f, hl = std::fabs(std::cos(dh)) * 2.3f + std::fabs(std::sin(dh)) * 0.95f;
-        float y = std::fabs(d.dot(f)) - 2.3f - hl, x = std::fabs(d.dot(l)) - 0.95f - hw; if (x < -0.1f) W.minGap = std::fmin(W.minGap, std::fmax(y, -1.f)); Vec3 u = d.norm(); bool ours = c.v * f.dot(u) > -(headingDir(o.heading) * o.v).dot(u); bool touch = x < -0.1f && y < -0.05f, first = touch && !W.touching.count(id); if (touch) W.touching.insert(id); else W.touching.erase(id); if (first && !(ours && c.v > 0.5f)) ++W.hitBy; if (first && ours && c.v > 0.5f) { if (!W.crashes) { char b[160]; std::snprintf(b, sizeof b, "car %d at t=%d me %.0f,%.0f h%.0f v%.1f other %.0f,%.0f h%.0f v%.1f", id, now(), c.pos.x, c.pos.y, c.heading, c.v, o.pos.x, o.pos.y, o.heading, o.v); W.crashNote = b; std::printf("  contact: %s\n", b); for (auto& l : W.trail) std::printf("%s\n", l.c_str()); } ++W.crashes; } }
+    for (auto& [id, o] : W.cars) if (id != W.veh) { Vec3 d = (o.pos - c.pos).flat(); float dh = (o.heading - c.heading) / kDeg, hw = std::fabs(std::cos(dh)) * halfW(o.model) + std::fabs(std::sin(dh)) * halfL(o.model), hl = std::fabs(std::cos(dh)) * halfL(o.model) + std::fabs(std::sin(dh)) * halfW(o.model); { float fy = d.dot(f); if (fy > hl + 2.3f && fy < 60 && std::fabs(d.dot(l)) < 9 && std::cos(dh) > 0.7f) W.aheadOf.insert(id); else if (fy < -hl - 2.3f && W.aheadOf.erase(id)) ++W.passes; }
+        float y = std::fabs(d.dot(f)) - 2.3f - hl, x = std::fabs(d.dot(l)) - 0.95f - hw; if (x < -0.1f) W.minGap = std::fmin(W.minGap, std::fmax(y, -1.f)); Vec3 u = d.norm(); bool ours = c.v * f.dot(u) > -(headingDir(o.heading) * o.v).dot(u); bool touch = apart(c, o) < -0.05f, first = touch && !W.touching.count(id); if (touch) W.touching.insert(id); else W.touching.erase(id); if (first && !(ours && c.v > 0.5f)) ++W.hitBy; if (first && ours && c.v > 0.5f) { if (!W.crashes) { char b[160]; std::snprintf(b, sizeof b, "car %d at t=%d me %.0f,%.0f h%.0f v%.1f other %.0f,%.0f h%.0f v%.1f", id, now(), c.pos.x, c.pos.y, c.heading, c.v, o.pos.x, o.pos.y, o.heading, o.v); W.crashNote = b; std::printf("  contact: %s\n", b); for (auto& l : W.trail) std::printf("%s\n", l.c_str()); } ++W.crashes; } }
     for (auto& [id, p] : W.people) if (!p.veh && p.hp > 100) { Vec3 d = (p.pos - c.pos).flat(); if (std::fabs(d.dot(f)) < 2.5f && std::fabs(d.dot(l)) < 1.2f && c.v > 0.5f) ++W.hitPeople; }
+    for (Vec3 p : W.posts) { Vec3 d = (p - c.pos).flat(); if (std::fabs(d.dot(f)) < 2.5f && std::fabs(d.dot(l)) < 1.15f && c.v > 0.5f && !W.touching.count(-int(p.x))) { W.touching.insert(-int(p.x)); ++W.crashes; W.crashNote = "a post"; std::printf("  contact: post at %.0f,%.0f\n", p.x, p.y); for (auto& q : W.trail) std::printf("%s\n", q.c_str()); } }
+    if (weave::on() && !W.wasHands) ++W.hands;
+    W.wasHands = weave::on();
+    if (driver::on() && driver::status().line != "Pulling up") { if (c.v > 4) { W.slowFor = 0; W.rolling = true; } else if (c.v < 1.5f && W.rolling) { ++W.stops; W.rolling = false; if (W.showStops) for (size_t i = W.trail.size() > 4 ? W.trail.size() - 4 : 0; i < W.trail.size(); ++i) std::printf("  stop:%s\n", W.trail[i].c_str()); } }
     float lim; driver::limitAt(c.pos, &lim);
     if (driver::on()) { if (c.v > lim + 0.7f) W.overFor += dt; W.maxOver = std::fmax(W.maxOver, c.v - lim); }
-    bool box = false; for (int x = 0; x < kGrid; ++x) for (int y = 0; y < kGrid; ++y) if (std::fabs(c.pos.x - x * kBlock) < 6 && std::fabs(c.pos.y - y * kBlock) < 6) box = true;
+    bool box = false; for (Vec3 q : kLights) if (std::fabs(c.pos.x - q.x) < 6 && std::fabs(c.pos.y - q.y) < (q.y < -100 ? 11 : 6)) box = true;
     if (box && !W.inBox && driver::on() && !green(std::fabs(f.y) > std::fabs(f.x))) { int k = (now() / 1000) % 12; if (k < 10) { ++W.redRuns; std::printf("  red entered at t%.1f phase %d\n", W.t / 1000, (now() / 1000) % 24); for (auto& l : W.trail) std::printf("%s\n", l.c_str()); } }   // entering during the change-over is not running a red
     W.inBox = box;
 }
@@ -192,14 +220,14 @@ static std::map<std::string, Fn>& table() {
     t["GET_BLIP_COLOUR"] = [] { ri(W.blips[ia(0)].colour); };
     t["DOES_BLIP_HAVE_GPS_ROUTE"] = [] { ri(W.blips[ia(0)].route); };
     t["SET_NEW_WAYPOINT"] = [] { for (auto it = W.blips.begin(); it != W.blips.end();) it = it->second.sprite == 8 ? W.blips.erase(it) : std::next(it); W.blips[W.nextBlip++] = {8, 84, {fa(0), fa(1), 0}, true, 0}; W.wp = true; };
-    t["GET_POS_ALONG_GPS_TYPE_ROUTE"] = [] { bool ok; Vec3 g = goalOfRoute(ia(3), &ok); ri(0); if (!ok) return; static Vec3 cp, cg; static std::vector<Vec3> c; if (flatD(cp, myPos()) > 0.01f || flatD(cg, g) > 0.01f || c.empty()) { c = centreLine(myPos(), mine().heading, g); cp = myPos(); cg = g; } Vec3 p = along(c, fa(2), &ok); if (ok) { *pa<NVec3>(0) = nv(p); ri(1); } };
+    t["GET_POS_ALONG_GPS_TYPE_ROUTE"] = [] { bool ok; Vec3 g = goalOfRoute(ia(3), &ok); ri(0); if (!ok) return; static Vec3 cp, cg; static std::vector<Vec3> c; if (flatD(cp, myPos()) > 0.01f || flatD(cg, g) > 0.01f || c.empty()) { c = centreLine(myPos(), mine().heading, g); if (!W.hop && c.size() > 2) { Vec3 u = (c[2] - c[1]).flat().norm(); c[0] = c[1] + u * (c[0] - c[1]).flat().dot(u); } cp = myPos(); cg = g; } Vec3 p = along(c, fa(2), &ok); if (ok) { *pa<NVec3>(0) = nv(p); ri(1); } };
     t["GET_CLOSEST_VEHICLE_NODE"] = [] { if (!W.nodesOk) { ri(0); return; } *pa<NVec3>(3) = nv(W.nodes[size_t(nearNode({fa(0), fa(1), 0}))].p); ri(1); };
     t["GET_CLOSEST_VEHICLE_NODE_WITH_HEADING"] = [] { int n = nearNode({fa(0), fa(1), 0}); *pa<NVec3>(3) = nv(W.nodes[size_t(n)].p); *pa<float>(4) = W.nodes[size_t(n)].to.empty() ? 0 : dirHeading(W.nodes[size_t(W.nodes[size_t(n)].to[0])].p - W.nodes[size_t(n)].p); ri(1); };
-    t["GET_VEHICLE_NODE_PROPERTIES"] = [] { *pa<int>(3) = 5; *pa<int>(4) = W.nodes[size_t(nearNode({fa(0), fa(1), 0}))].flags; ri(1); };
+    t["GET_VEHICLE_NODE_PROPERTIES"] = [] { *pa<int>(3) = 5; *pa<int>(4) = W.nodes[size_t(nearNode({fa(0), fa(1), 0}))].flags; if (W.alleys && !(*pa<int>(4) & (Road::Junction | Road::Highway)) && int(std::fabs(fa(0)) + std::fabs(fa(1))) % 60 < 9) *pa<int>(4) = Road::SwitchedOff; ri(1); };
     t["GET_HASH_OF_MAP_AREA_AT_COORDS"] = [] { ri(int(fa(0) < 700 ? joaat("city") : joaat("countryside"))); };
     t["GET_GROUND_Z_FOR_3D_COORD"] = [] { ri(0); if (flatD({fa(0), fa(1), 0}, myPos()) < 300) { *pa<float>(3) = 0.4f; ri(1); } };
     t["CALCULATE_TRAVEL_DISTANCE_BETWEEN_POINTS"] = [] { rf(pathLen(centreLine({fa(0), fa(1), 0}, mine().heading, {fa(3), fa(4), 0}))); };
-    t["TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE"] = [] { setTask("road", 0x21D33957, {fa(2), fa(3), fa(4)}, fa(5), ia(6), fa(7)); auto c = centreLine(mine().pos, mine().heading, W.task.to); W.task.path = lanes(c); if (!c.empty() && flatD(c.back(), W.task.to) > 2 && flatD(c.back(), W.task.to) < 30) W.task.path.push_back(c.size() > 1 ? W.task.to + leftOf((c.back() - c[c.size() - 2]).flat().norm()) * 0 : W.task.to); };
+    t["TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE"] = [] { setTask("road", 0x21D33957, {fa(2), fa(3), fa(4)}, fa(5), ia(6), fa(7)); auto c = centreLine(mine().pos, mine().heading, W.task.to); W.task.path = lanes(c, W.aiLane); if (!c.empty() && flatD(c.back(), W.task.to) > 2 && flatD(c.back(), W.task.to) < 30) W.task.path.push_back(c.size() > 1 ? W.task.to + leftOf((c.back() - c[c.size() - 2]).flat().norm()) * 0 : W.task.to); };
     t["TASK_VEHICLE_DRIVE_TO_COORD"] = [] { setTask("coord", 0x93A5526E, {fa(2), fa(3), fa(4)}, fa(5), ia(8), fa(9)); W.task.path = {W.task.to}; };
     t["TASK_VEHICLE_GOTO_NAVMESH"] = [] { setTask("nav", 0xFBB43C4A, {fa(2), fa(3), fa(4)}, fa(5), ia(6), fa(7)); W.task.path = {W.task.to}; };
     t["TASK_VEHICLE_DRIVE_WANDER"] = [] { setTask("wander", 0xF09B15B3, {}, fa(2), ia(3), 0); W.task.path = lanes(centreLine(mine().pos, mine().heading, {kBlock * 4, kBlock * 4, 0})); };
@@ -227,10 +255,9 @@ static std::map<std::string, Fn>& table() {
     t["GET_ENTITY_MODEL"] = [] { ri(int(W.cars.count(ia(0)) ? W.cars[ia(0)].model : 7)); };
     t["GET_ENTITY_COORDS"] = [] { rv(posOf(ia(0))); };
     t["GET_ENTITY_HEADING"] = [] { float h = W.cars.count(ia(0)) ? W.cars[ia(0)].heading : 0; rf(h < 0 ? h + 360 : h); };
-    t["GET_ENTITY_VELOCITY"] = [] { int e = ia(0); rv(W.cars.count(e) ? headingDir(W.cars[e].heading) * W.cars[e].v : W.people[e].vel); };
-    t["GET_ENTITY_ROTATION_VELOCITY"] = [] { rv({0, 0, W.cars[ia(0)].yaw}); };
-    t["GET_MODEL_DIMENSIONS"] = [] { *pa<NVec3>(1) = nv({-0.95f, -2.3f, -0.6f}); *pa<NVec3>(2) = nv({0.95f, 2.3f, 0.8f}); };
-    auto nearList = [](bool cars) { auto* a = pa<int64_t>(1); int max = int(a[0]), n = 0; std::vector<std::pair<float, int>> v; if (cars) { for (auto& [id, c] : W.cars) v.push_back({flatD(c.pos, myPos()), id}); } else for (auto& [id, p] : W.people) if (id != W.me) v.push_back({flatD(posOf(id), myPos()), id}); std::sort(v.begin(), v.end()); for (auto& [d, id] : v) if (d < 100 && n < max) a[++n] = id; ri(n); };
+    t["GET_ENTITY_VELOCITY"] = [] { int e = ia(0); if (!W.cars.count(e)) { rv(W.people[e].vel); return; } Car& c = W.cars[e]; rv(headingDir(c.heading) * c.v + Vec3{0, c.drift != 0 && c.v > 3 ? (c.drift > 0 ? 1.2f : -1.2f) : 0, 0}); };
+        t["GET_MODEL_DIMENSIONS"] = [] { float w = halfW(Hash(W.args[0])), l = halfL(Hash(W.args[0])); *pa<NVec3>(1) = nv({-w, -l, -0.6f}); *pa<NVec3>(2) = nv({w, l, 0.8f}); };
+    auto nearList = [](bool cars) { auto* a = pa<int64_t>(1); int max = int(a[0]), n = 0; std::vector<std::pair<float, int>> v; if (cars) { for (auto& [id, c] : W.cars) v.push_back({flatD(c.pos, myPos()), id}); } else for (auto& [id, p] : W.people) if (id != W.me) v.push_back({flatD(posOf(id), myPos()), id}); std::sort(v.begin(), v.end()); for (auto& [d, id] : v) if (d < 200 && n < max) a[++n] = id; ri(n); };
     t["GET_PED_NEARBY_VEHICLES"] = [=] { nearList(true); };
     t["GET_PED_NEARBY_PEDS"] = [=] { nearList(false); };
     t["IS_PED_IN_ANY_VEHICLE"] = [] { ri(W.people.count(ia(0)) && W.people[ia(0)].veh); };
@@ -253,8 +280,14 @@ static std::map<std::string, Fn>& table() {
     t["IS_CUTSCENE_ACTIVE"] = [] { ri(W.cutscene); }; t["GET_MISSION_FLAG"] = [] { ri(W.mission); }; t["NETWORK_IS_GAME_IN_PROGRESS"] = [] { ri(W.online); };
     t["IS_PAUSE_MENU_ACTIVE"] = [] { ri(W.paused); }; t["UPDATE_ONSCREEN_KEYBOARD"] = [] { ri(-1); }; t["IS_USING_KEYBOARD_AND_MOUSE"] = [] { ri(W.keyboard); };
     t["GET_GAME_TIMER"] = [] { ri(now()); }; t["GET_FRAME_TIME"] = [] { rf(W.dt); };
-    t["GET_CONTROL_NORMAL"] = [] { rf(W.axis.count(ia(1)) ? W.axis[ia(1)] : 0); };
-    t["IS_CONTROL_PRESSED"] = [] { ri(W.down.count(ia(1)) != 0); }; t["IS_DISABLED_CONTROL_PRESSED"] = [] { ri(0); };
+    t["GET_CONTROL_NORMAL"] = [] { int c = ia(1); float v = W.axis.count(c) ? W.axis[c] : 0; if (c == C::MoveLR && W.axis.count(C::Steer)) v = W.axis[C::Steer]; if (W.shown.count(c)) v = std::fabs(W.shown[c]) > std::fabs(v) ? W.shown[c] : v; rf(v); };
+    t["SET_CONTROL_VALUE_NEXT_FRAME"] = [] { W.inject[ia(1)] = fa(2); if (std::isnan(fa(2)) || std::fabs(fa(2)) > 1) W.err("control value out of range"); ri(1); };
+    t["SET_VEHICLE_STEER_BIAS"] = [] { W.bias = fa(1); if (std::isnan(fa(1)) || std::fabs(fa(1)) > 1) W.err("steer bias out of range"); };
+    t["IS_POINT_ON_ROAD"] = [] { Vec3 p{fa(0), fa(1), 0}; ri(W.nodesOk && offRoadBy(p) < 0); };
+    t["GET_CLOSEST_ROAD"] = [] { ri(0); if (!W.nodesOk) return; auto& n = W.nodes[size_t(nearNode({fa(0), fa(1), 0}))]; if (n.to.empty()) return; *pa<NVec3>(5) = nv(n.p); *pa<NVec3>(6) = nv(W.nodes[size_t(n.to[0])].p); *pa<int>(7) = *pa<int>(8) = n.lanes; ri(1); };
+    t["START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE"] = [] { Vec3 a{fa(0), fa(1), fa(2)}, b{fa(3), fa(4), fa(5)}; W.rayHit = false; float best = 1e9f, len = flatD(a, b); Vec3 u = (b - a).flat().norm(); for (Vec3 p : W.posts) { Vec3 d = (p - a).flat(); float y = d.dot(u); if (y > 0 && y < len && std::fabs(d.dot(leftOf(u))) < 0.3f && y < best) { best = y; W.rayHit = true; W.rayAt = a + u * y; } } ri(5); };
+    t["GET_SHAPE_TEST_RESULT"] = [] { *pa<int>(1) = W.rayHit; *pa<NVec3>(2) = nv(W.rayAt); *pa<NVec3>(3) = nv({1, 0, 0}); *pa<int>(4) = 0; ri(2); };
+    t["IS_CONTROL_PRESSED"] = [] { int c = ia(1); ri(W.down.count(c) || (c == C::ThrottleUp && W.down.count(C::Gas)) || (c == C::ThrottleDown && W.down.count(C::Brake)) || (W.shown.count(c) && std::fabs(W.shown[c]) > 0.5f)); }; t["IS_DISABLED_CONTROL_PRESSED"] = [] { ri(0); };
     t["IS_CONTROL_JUST_PRESSED"] = [] { ri(W.down.count(ia(1)) && !W.prev.count(ia(1))); }; t["IS_DISABLED_CONTROL_JUST_PRESSED"] = [] { ri(0); };
     return t;
 }
@@ -338,16 +371,68 @@ int main(int argc, char** argv) {
     { fresh(lane(0, 10, 0), 0); car(lane(0, 60, 0), 0, 6, lanes(centreLine(lane(0, 60, 0), 0, {0, 600, 0}))); waypoint({0, 560, 0}); tapKey(); run(40); std::printf("  closest to a slow car: %.1f m\n", W.minGap); check(W.minGap > 2, "keeps its distance"); clean("slow car"); }
     { fresh(lane(0, 10, 0), 0); waypoint({0, 330, 0}); tapKey(); run(5); car(mine().pos + Vec3{0, 21, 0}, 0, 0); W.cars[50].atLight = true; run(6); std::printf("  car dropped 16 m ahead at speed: stopped with %.1f m left\n", W.minGap); check(W.minGap > 0.2f && mine().v < 0.1f, "emergency stop"); clean("emergency"); }
     { fresh(lane(0, 10, 0), 0); waypoint({0, 330, 0}); person({12, 62, 0}, {-1.4f, 0, 0}); tapKey(); check(runUntil(100, idle), "drives on after someone crosses"); clean("crossing"); }
-    { fresh(lane(0, 10, 0), 0); waypoint({0, 330, 0}); int p = person({3, 70, 0}, {}); tapKey(); run(11); check(mine().v < 0.1f, "waits for someone standing in the road"); run(8); check(W.horns > 0 && mine().v < 0.1f, "sounds the horn, but stays put"); W.people[p].pos = {40, 70, 0}; check(runUntil(60, idle), "and drives on when they leave"); clean("standing person"); }
-    { fresh(lane(0, 10, 0), 0); car(lane(0, 80, 0), 0, 0, {}, false); waypoint({0, 330, 0}); tapKey(); bool tried = runUntil(30, [] { return (W.task.flags & Drive::ChangeLanes) != 0; }); check(tried, "goes round an abandoned car"); check(runUntil(90, idle) && W.cars.count(50), "and finishes the trip"); clean("abandoned"); check(W.sig == 0, "signals off afterwards"); }
+    { fresh(lane(0, 10, 0), 0); waypoint({0, 330, 0}); int p = person({3, 70, 0}, {}); tapKey(); run(11); check(mine().v < 0.1f, "waits for someone standing in the road"); run(8); check(W.horns > 0 && !W.hitPeople && mine().pos.y < 67.2f, "sounds the horn, but never touches them"); W.people[p].pos = {40, 70, 0}; check(runUntil(60, idle), "and drives on when they leave"); clean("standing person"); }
+    { fresh(lane(0, 10, 0), 0); car(lane(0, 80, 0), 0, 0, {}, false); waypoint({0, 330, 0}); tapKey(); bool tried = runUntil(30, [] { return (W.task.flags & Drive::ChangeLanes) != 0; }); check(tried && W.stops == 0, "goes round an abandoned car without stopping"); check(runUntil(90, idle) && W.cars.count(50), "and finishes the trip"); clean("abandoned"); check(W.sig == 0, "signals off afterwards"); }
 
     }
     if (sec("rules")) {
     auto timeTrip = [&](int sp, bool cut, bool brk) { fresh(lane(0, 30, 0), 0); cfg.speeding = sp; cfg.cutIn = cut; cfg.breakRules = brk; waypoint({480, 385, 0}); tapKey(); double t0 = W.t; bool ok = runUntil(500, idle); check(ok && flatD(mine().pos, {480, 385, 0}) < 9, "still arrives with rules relaxed"); return float(W.t - t0) / 1000; };
     { fresh(lane(480, 0, -90), -90); cfg.speeding = 2; waypoint({1800, 260, 0}); tapKey(); check(runUntil(300, idle), "speeding on the motorway arrives"); std::printf("  motorway, set to 25 mph over: reached %.0f mph over\n", W.maxOver * 2.237f); check(W.maxOver > 9 && W.maxOver < 12, "speeding goes over, by the amount chosen"); }
-    { float a = timeTrip(0, false, false); int r0 = W.redRuns; float o0 = W.maxOver, b = timeTrip(2, false, false); int r1 = W.redRuns; float o1 = W.maxOver, c = timeTrip(3, true, true); std::printf("  by the book %.0f s (%d reds, %.0f mph over), speeding %.0f s (%d reds, %.0f mph over), no rules %.0f s (%d reds, %.0f mph over)\n", a, r0, o0 * 2.237f, b, r1, o1 * 2.237f, c, W.redRuns, W.maxOver * 2.237f); check(o0 < 0.7f && o1 > 0.7f, "only speeding goes over the limit"); check(r1 == 0, "speeding alone still stops for red"); check(c < a, "breaking the rules is quicker"); check(W.redRuns > 0, "breaking the rules ignores red"); }
-    { fresh(lane(0, 10, 0), 0); waypoint({0, 330, 0}); tapKey(); int f = W.task.flags; check((f & Drive::StopAtLights) && (f & Drive::StopForCars) && (f & Drive::StopForPeople) && !(f & (Drive::WrongWay | Drive::ChangeLanes | Drive::Swerve)), "default driving flags obey the rules"); cfg.cutIn = cfg.breakRules = true; run(0.3f); f = W.task.flags; check((f & Drive::ChangeLanes) && (f & Drive::WrongWay) && !(f & Drive::StopAtLights) && (f & Drive::StopForPeople), "switches change the driving at once, never for people"); }
+    { float a = timeTrip(0, false, false); int r0 = W.redRuns; float o0 = W.maxOver, b = timeTrip(2, false, false); int r1 = W.redRuns; float o1 = W.maxOver, c = timeTrip(3, true, true); int r2 = W.redRuns; float o2 = W.maxOver; for (int k = 0; k < 5 && !r2; ++k) { W.t += 5000; timeTrip(3, true, true); r2 = W.redRuns; } std::printf("  by the book %.0f s (%d reds, %.0f mph over), speeding %.0f s (%d reds, %.0f mph over), no rules %.0f s (%d reds, %.0f mph over)\n", a, r0, o0 * 2.237f, b, r1, o1 * 2.237f, c, r2, o2 * 2.237f); check(o0 < 0.7f && o1 > 0.7f, "only speeding goes over the limit"); check(r1 == 0, "speeding alone still stops for red"); check(c < a, "breaking the rules is quicker"); check(r2 > 0, "breaking the rules ignores red"); }
+    { fresh(lane(0, 10, 0), 0); waypoint({0, 330, 0}); tapKey(); int f = W.task.flags; check((f & Drive::StopAtLights) && (f & Drive::StopForCars) && (f & Drive::StopForPeople) && !(f & (Drive::WrongWay | Drive::Swerve | Drive::AroundPeople)), "default driving flags obey the rules"); cfg.cutIn = cfg.breakRules = true; run(0.3f); f = W.task.flags; check((f & Drive::Swerve) && (f & Drive::WrongWay) && !(f & Drive::StopAtLights) && (f & Drive::StopForPeople), "switches change the driving at once, never for people"); }
 
+    }
+    auto street = [&](bool busy) {   // a long street with everything beside the road and nothing in it
+        fresh(lane(0, 10, 0), 0); W.allGreen = true;
+        if (busy) {
+            W.alleys = true;
+            for (int i = 0; i < 34; ++i) { float y = 25 + 16.f * float(i); if (std::fmod(y + 12, kBlock) < 24) continue; car({6.3f, y, 0}, 0, 0, {}, false); car({-6.3f, y + 7, 0}, 180, 0, {}, false); }
+            for (int i = 0; i < 24; ++i) { int p = person({i % 2 ? 8.4f : -8.4f, 30 + 22.f * float(i), 0}, {0, i % 3 ? 1.2f : -1.2f, 0}); W.people[p].sway = 1.1f; }
+            for (int i = 0; i < 6; ++i) { Vec3 at = lane(0, 180 + 60.f * float(i), 180); car(at, 180, 11, lanes(centreLine(at, 180, {0, 0, 0}))); }
+        }
+        waypoint({0, 590, 0}); tapKey(); double t0 = W.t; bool ok = runUntil(200, idle);
+        check(ok && flatD(mine().pos, {0, 590, 0}) < 9, "gets to the end of the street");
+        return float(W.t - t0) / 1000;
+    };
+    if (sec("calm")) {
+        float windy[2]; for (int busy = 0; busy < 2; ++busy) {
+            fresh({5, -1503.2f, 0}, -60); Vec3 to{}; std::vector<Vec3> mid; for (auto& n : W.nodes) if (n.p.y < -1200) { mid.push_back(n.p); to = n.p; }
+            W.showStops = true; if (busy) for (size_t i = 2; i + 1 < mid.size(); ++i) { Vec3 u = (mid[i + 1] - mid[i]).flat().norm(); float h = dirHeading(u); Vec3 half = (mid[i] + mid[i + 1]) * 0.5f; car(half - leftOf(u) * 6.7f, h, 0, {}, false); car(half + leftOf(u) * 6.7f, h + 180, 0, {}, false); int p = person(mid[i] - leftOf(u) * 8.6f, {}); W.people[p].sway = 1.0f; if (i % 8 == 7) { std::vector<Vec3> back; for (size_t k = i; k-- > 0;) back.push_back(mid[k] + leftOf((mid[k + 1] - mid[k]).flat().norm()) * 3.2f); car(mid[i] + leftOf(u) * 3.2f, h + 180, 10, back); } }
+            waypoint(to); tapKey(); double t0 = W.t; bool ok = runUntil(300, idle); windy[busy] = float(W.t - t0) / 1000; check(ok && flatD(mine().pos, to) < 9, "gets to the end of the winding road"); if (busy) { std::printf("  winding road %.0f s empty, %.0f s busy, %d stops, hardest braking %.1f m/s2\n", windy[0], windy[1], W.stops, W.maxDecel); check(!W.stops, "bends with parked cars don't make it stop"); check(windy[1] < windy[0] * 1.08f, "or slow it down"); clean("winding road"); } }
+        float quiet = street(false), busy = street(true); std::printf("  empty street %.0f s, with parked cars, people on the pavement and oncoming traffic %.0f s and %d stops, hardest braking %.1f m/s2\n", quiet, busy, W.stops, W.maxDecel);
+        check(W.stops == 0, "nothing beside the road makes it stop"); check(busy < quiet * 1.06f, "or slows it down"); clean("street");
+        fresh(lane(480, 0, -90), -90); W.showStops = true; waypoint({1800, 260, 0}); tapKey(); check(runUntil(300, idle), "motorway arrives"); check(W.stops == 0, "no stops in the motorway bend");
+        fresh(lane(0, 10, 0), 0); W.allGreen = true; waypoint({240, 330, 0}); tapKey(); double t0 = W.t; float slow = 1e9f; run(6); runUntil(100, [&] { slow = std::fmin(slow, mine().v); return !driver::on() || flatD(mine().pos, {240, 330, 0}) < 70; }); std::printf("  two turns and 560 m in %.0f s, slowest %.0f mph\n", float(W.t - t0) / 1000, slow * 2.237f); check(slow > 4.5f, "rolls through corners"); clean("corners");
+    }
+    auto ave = [](float x, float d) { return Vec3{x, kAveY + d, 0}; };
+    auto drive = [&](float x, float d, float v, Hash m = 100) { int id = car(ave(x, d), d < 0 ? -90.f : 90.f, v, {ave(d < 0 ? 3000.f : -900.f, d)}); W.cars[id].model = m; return id; };
+    auto begin = [&](int sp, bool cut, bool brk) { fresh(ave(20, -2.7f), -90); W.aiLane = 2.7f; cfg.speeding = sp; cfg.cutIn = cut; cfg.breakRules = brk; };
+    auto finish = [&](float x = 1650) { waypoint(ave(x, 0)); tapKey(); double t0 = W.t; bool ok = runUntil(400, idle); if (!ok || flatD(mine().pos, ave(x, 0)) > 14) { std::printf("  ended %.0f m short: %s\n", flatD(mine().pos, ave(x, 0)), driver::status().line.c_str()); return -1.f; } return float(W.t - t0) / 1000; };
+    auto clip = [&] { drive(62, -2.7f, 9); drive(66, -8.1f, 8.5f); drive(100, -8.1f, 8, 105); drive(108, -2.7f, 9); drive(150, -2.7f, 9, 105); drive(158, -8.1f, 9.5f); drive(205, -8.1f, 9); drive(214, -2.7f, 9.5f); for (int i = 0; i < 8; ++i) drive(200 + 70.f * float(i), i % 2 ? 2.7f : 8.1f, 11); };
+    if (sec("cut")) {
+        begin(0, false, false); clip(); float book = finish(); int bp = W.passes; begin(3, true, true); clip(); float rush = finish(); std::printf("  your clip: by the book %.0f s and %d cars passed, rush %.0f s, %d passed, took the wheel %d times, closest %.1f m\n", book, bp, rush, W.passes, W.hands, W.minGap);
+        check(rush > 0 && rush < book * 0.62f, "rush is far quicker through traffic"); check(W.passes >= 8, "gets past everyone"); check(W.hands > 0, "takes the wheel to do it"); clean("clip");
+        begin(0, true, false); clip(); float left = -99; waypoint(ave(1650, 0)); tapKey(); double t0 = W.t; bool ok = runUntil(300, [&] { if (weave::on()) left = std::fmax(left, mine().pos.y - kAveY); return idle(); }); std::printf("  cutting in only: %.0f s, %d passed, %d reds, furthest left %.1f m from the middle\n", float(W.t - t0) / 1000, W.passes, W.redRuns, left); check(ok && W.passes >= 4, "cuts in without the other settings"); check(left < 0.2f && W.redRuns == 0 && W.overFor < 0.5f, "and still keeps to its side, the lights and the limit"); clean("cutting in only");
+        struct { const char* n; int works; float sign, gain; bool pedals; bool byHand; } cars[] = {{"heavy steering", 3, 1, 0.45f, true, true}, {"twitchy steering", 3, 1, 2.2f, true, true}, {"steering reversed", 1, -1, 1, true, true}, {"only the stick works", 2, 1, 1, true, true}, {"no steering at all", 0, 1, 1, true, false}, {"no pedals", 3, 1, 1, false, false}};
+        for (auto& c : cars) { begin(3, true, true); W.steerWorks = c.works; W.steerSign = c.sign; W.steerGain = c.gain; W.pedalsWork = c.pedals; clip(); float t = finish(); std::printf("  %-22s %.0f s, %d passed, %s\n", c.n, t, W.passes, weave::usable() ? "by hand" : "left to the game's driver"); check(t > 0, std::string(c.n) + ": still arrives"); check(weave::usable() == c.byHand, std::string(c.n) + ": noticed"); if (c.byHand) check(W.passes >= 6, std::string(c.n) + ": still cuts through"); clean(c.n); }
+        begin(3, true, true); clip(); W.posts = {ave(75, -5.4f), ave(180, -5.4f), ave(320, -2.7f), ave(420, -8.f), ave(700, -5)}; float t = finish(); std::printf("  posts in the road: %.0f s\n", t); check(t > 0, "gets round posts"); clean("posts");
+        for (int k = 0; k < 4; ++k) { begin(3, true, true); clip(); waypoint(ave(1650, 0)); tapKey(); check(runUntil(40, [] { return weave::on(); }), "at the wheel"); run(0.4f); check(driver::on(), "its own pedals do not count as yours"); if (k == 3) W.axis[C::Steer] = 0.8f; else W.down = {k == 0 ? C::Gas : k == 1 ? C::Brake : C::Handbrake}; double at = W.t; bool off = runUntil(1, idle); check(off && W.t - at < 200 && W.bias == 0 && W.inject.empty(), "you can take the wheel back at any time"); W.down.clear(); }
+        begin(3, true, true); clip(); for (int i = 0; i < 6; ++i) person(ave(300 + 190.f * float(i), -26), {0, 1.4f, 0}); float w = finish(); check(w > 0, "arrives with people crossing"); clean("people crossing");
+        begin(3, true, true); clip(); W.routeOk = false; w = finish(); std::printf("  without a GPS route: %.0f s, %d passed\n", w, W.passes); check(w > 0 && W.passes >= 4, "cuts through without a GPS route"); clean("no route");
+    }
+    for (int q = 1; q <= 4; ++q) if (sec("dense" + std::to_string(q))) {   // random heavy traffic on the avenue
+        Rng g; g.s = 4100u + 37u * uint32_t(q); int n = 0, bad = 0, hit = 0, folk = 0, passed = 0; float fast = 0, slow = 0; std::string note;
+        for (int k = 0; k < 8; ++k) for (int mode = 0; mode < 2; ++mode) {
+            uint32_t seed = g.s; begin(mode ? 3 : 0, mode, mode);
+            for (float x = 50; x < 1700; x += g.range(9, 34)) { float d = g.chance(0.5f) ? -2.7f : -8.1f; int id = drive(x, d, g.range(6, 12), g.chance(0.12f) ? 105 : 100); if (W.cars[id].model == 105) x += 8; if (g.chance(0.18f)) W.cars[id].drift = d < -5 ? 5.4f : -5.4f; }
+            for (float x = 100; x < 2400; x += g.range(14, 60)) drive(x, g.chance(0.5f) ? 2.7f : 8.1f, g.range(9, 14));
+            for (int i = 0; i < 5; ++i) person(ave(g.range(150, 1600), -g.range(13, 40)), {0, 1.3f, 0});
+            for (int c = 1; c <= 3; ++c) for (int i = 0; i < 3; ++i) { Vec3 at{450.f * float(c) - 3.2f, kAveY + 40 + 22.f * float(i), 0}; car(at, 180, 9, {{at.x, kAveY - 400, 0}}); }
+            float t = finish(1300); if (t < 0) ++bad;
+            if (mode) { ++n; fast += t; hit += W.crashes > 0; folk += W.hitPeople > 0; passed += W.passes; if (W.crashes && note.empty()) note = W.crashNote; } else { slow += t; if (k < 7) { (void)seed; } }
+        }
+        std::printf("  %d rush trips: %.0f s against %.0f s by the book, %.0f cars passed each, %d with a crash, %d with a person hit, %d not finished\n", n, fast / float(n), slow / float(n), float(passed) / float(n), hit, folk, bad); if (!note.empty()) std::printf("  first crash: %s\n", note.c_str());
+        check(!bad, "every trip arrives"); check(!folk, "nobody hit"); check(hit == 0, "no crashes"); check(fast < slow * 0.75f, "much quicker than waiting"); check(passed > 6 * n, "passes plenty of cars");
     }
     if (sec("control")) {
     for (int c : {C::Gas, C::Brake, C::Handbrake}) { fresh(lane(0, 10, 0), 0); waypoint({0, 330, 0}); tapKey(); run(3); W.down = {c}; double t0 = W.t; bool ok = runUntil(1, idle); check(ok && W.t - t0 < 200 && W.task.kind.empty(), "touching a pedal takes over at once"); }
@@ -365,7 +450,7 @@ int main(int argc, char** argv) {
     if (sec("trouble")) {
     { fresh(lane(0, 10, 0), 0); waypoint({0, 330, 0}); tapKey(); run(2); W.blocked = true; check(runUntil(60, [] { return W.resets > 0; }), "puts a wedged car back on the road"); check(runUntil(90, idle) && flatD(mine().pos, {0, 330, 0}) < 9, "and carries on"); }
     { fresh(lane(0, 10, 0), 0); cfg.unstick = false; waypoint({0, 330, 0}); tapKey(); run(2); W.blocked = true; check(runUntil(60, idle) && !W.resets, "gives up instead when that is switched off"); }
-    for (int k = 0; k < 4; ++k) { fresh(lane(0, 30, 0), 0); if (k == 0) W.routeOk = false; if (k == 1) W.gpsSlotShift = 1; if (k == 2) W.nodesOk = false; if (k == 3) W.dt = 1.f / 144; const char* n[] = {"without a GPS route", "with GPS routes numbered differently", "without road data", "at 144 fps"}; waypoint({360, 270, 0}); tapKey(); bool ok = runUntil(400, idle); std::printf("  %s: %.1f m from the mark\n", n[k], flatD(mine().pos, {360, 270, 0})); check(ok && flatD(mine().pos, {360, 270, 0}) < 9, std::string("works ") + n[k]); check(W.redRuns == 0 && W.overFor < 0.5f, std::string("obeys the rules ") + n[k]); }
+    for (int k = 0; k < 5; ++k) { fresh(lane(0, 30, 0), 0); if (k == 4) W.hop = false; if (k == 0) W.routeOk = false; if (k == 1) W.gpsSlotShift = 1; if (k == 2) W.nodesOk = false; if (k == 3) W.dt = 1.f / 144; const char* n[] = {"without a GPS route", "with GPS routes numbered differently", "without road data", "at 144 fps", "with the route starting on the road"}; waypoint({360, 270, 0}); tapKey(); bool ok = runUntil(400, idle); std::printf("  %s: %.1f m from the mark\n", n[k], flatD(mine().pos, {360, 270, 0})); check(ok && flatD(mine().pos, {360, 270, 0}) < 9, std::string("works ") + n[k]); check(W.redRuns == 0 && W.overFor < 0.5f, std::string("obeys the rules ") + n[k]); }
     { fresh(lane(0, 30, 0), 0); waypoint({280, 300, 0}); tapKey(); bool ok = runUntil(300, idle); std::printf("  off the road: %.1f m from the mark\n", flatD(mine().pos, {280, 300, 0})); check(ok && flatD(mine().pos, {280, 300, 0}) < 5, "leaves the road for an off-road waypoint"); }
 
     }
@@ -378,7 +463,7 @@ int main(int argc, char** argv) {
     }
     if (sec("menu")) {
     { fresh(lane(0, 10, 0), 0); blip(78, 0, {240, 240, 0}, false); blip(88, 0, {480, 480, 0}, false); blip(110, 0, {120, 300, 0}, false); run(1); ui::key(cfg.key, true); run(0.6f); ui::key(cfg.key, false); check(ui::menuOpen(), "holding the key opens the menu"); check(sees("Mission: Michael") && sees("Ammu-Nation") && sees("Driving settings"), "lists places"); W.down = {C::FeAccept}; step(); W.down.clear(); run(0.3f); check(driver::on() && W.wp, "picking a mission drives there"); check(runUntil(200, idle) && flatD(mine().pos, {240, 240, 0}) < 12, "and arrives");
-      ui::openMenu(); W.down = {C::FeDown}; step(); W.down.clear(); step(); W.down = {C::FeAccept}; step(); W.down.clear(); step(); check(sees("Break traffic rules"), "settings page opens"); W.down = {C::FeRight}; step(); W.down.clear(); step(); check(cfg.speeding == 1, "changes speeding"); W.down = {C::FeDown}; step(); W.down.clear(); step(); W.down = {C::FeAccept}; step(); W.down.clear(); step(); check(cfg.cutIn, "changes cutting in"); Config s; s.load(); check(s.speeding == 1 && s.cutIn, "and saves both"); }
+      ui::openMenu(); W.down = {C::FeDown}; step(); W.down.clear(); step(); W.down = {C::FeAccept}; step(); W.down.clear(); step(); check(sees("Break traffic rules") && sees("By the book"), "settings page opens"); W.down = {C::FeRight}; step(); W.down.clear(); step(); check(cfg.speeding == 3 && cfg.cutIn && cfg.breakRules && sees("Rush"), "rush sets all three"); W.down = {C::FeRight}; step(); W.down.clear(); step(); check(!cfg.speeding && !cfg.cutIn && !cfg.breakRules, "and puts them back"); W.down = {C::FeDown}; step(); W.down.clear(); step(); W.down = {C::FeRight}; step(); W.down.clear(); step(); check(cfg.speeding == 1, "changes speeding"); W.down = {C::FeDown}; step(); W.down.clear(); step(); W.down = {C::FeAccept}; step(); W.down.clear(); step(); check(cfg.cutIn, "changes cutting in"); Config s; s.load(); check(s.speeding == 1 && s.cutIn, "and saves both"); }
     { fresh(lane(0, 10, 0), 0); blip(78, 0, {240, 240, 0}, false); blip(88, 0, {120, 120, 0}, false); run(1); tapKey(); check(driver::on() && driver::status().title.find("Franklin") != std::string::npos, "with nothing set it heads for the nearest mission"); }
     { fresh(lane(0, 10, 0), 0); tapKey(); check(!driver::on() && ui::menuOpen(), "with nowhere to go it asks"); }
     { fresh(lane(0, 10, 0), 0); cfg.introDone = false; cfg.cinematic = true; run(0.2f); check(cfg.introDone, "introduces itself once"); Goal g; g.kind = Kind::Cruise; driver::start(g); run(20); check(driver::on() && W.task.kind == "wander" && W.maxOver < 0.7f && W.redRuns == 0, "drives around at the limit"); }

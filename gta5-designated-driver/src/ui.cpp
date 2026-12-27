@@ -5,7 +5,7 @@
 
 namespace ui {
 namespace {
-std::atomic<bool> keyDown{false}; std::atomic<int> taps{0};
+std::atomic<bool> keyDown{false}; std::atomic<int> pedals{0}; std::atomic<int> taps{0};
 int downAt = 0, padAt = 0, builtAt = 0; bool holdUsed = false, padUsed = false;
 bool open = false, settings = false; int row = 0, top = 0;
 std::string noteTitle, noteSub; int noteAt = -100000, hintAt = -100000;
@@ -45,8 +45,9 @@ std::vector<Row> rows;
 const char* const kSpeeding[] = {"Off", "10 mph over", "25 mph over", "Flat out"};
 struct Opt { const char* label; const char* tip; bool Config::*flag; };
 const Opt kOpts[] = {
+    {"Driving style", "Rush drives flat out, cuts through traffic and ignores the rules. It sets the three rows below.", nullptr},
     {"Speeding", "Off keeps to the limit for the road you are on.", nullptr},
-    {"Cut in line", "Overtakes and squeezes past queues instead of waiting behind them.", &Config::cutIn},
+    {"Cut in line", "Weaves through traffic and dives for gaps instead of waiting behind people.", &Config::cutIn},
     {"Break traffic rules", "Runs red lights and may use the wrong side of the road.", &Config::breakRules},
     {"Keep going in missions", "Drives on by itself when the mission gives you somewhere new to go.", &Config::keepGoing},
     {"Unstick the car", "If backing up three times doesn't work, puts the car back on the road.", &Config::unstick},
@@ -55,10 +56,12 @@ const Opt kOpts[] = {
     {"Display", "The trip card at the bottom of the screen.", &Config::hud},
 };
 
+const char* styleName() { return cfg.speeding == 3 && cfg.cutIn && cfg.breakRules ? "Rush" : !cfg.speeding && !cfg.cutIn && !cfg.breakRules ? "By the book" : "Custom"; }
+
 void build() {
     rows.clear(); builtAt = F.now;
     if (settings) {
-        for (int i = 0; i < int(sizeof kOpts / sizeof *kOpts); ++i) rows.push_back({kOpts[i].label, kOpts[i].flag ? (cfg.*kOpts[i].flag ? "On" : "Off") : kSpeeding[cfg.speeding], kOpts[i].tip, 10 + i, {}});
+        for (int i = 0; i < int(sizeof kOpts / sizeof *kOpts); ++i) rows.push_back({kOpts[i].label, i == 0 ? styleName() : kOpts[i].flag ? (cfg.*kOpts[i].flag ? "On" : "Off") : kSpeeding[cfg.speeding], kOpts[i].tip, 10 + i, {}});
         return;
     }
     if (driver::on() || driver::waiting()) rows.push_back({"Stop driving", "", "Hands the car back to you.", 5, {}});
@@ -76,7 +79,8 @@ void choose(int dir, bool accept) {
     Row r = rows[size_t(row)];
     if (r.act >= 10) {
         const Opt& o = kOpts[r.act - 10];
-        if (o.flag) cfg.*o.flag = !(cfg.*o.flag); else cfg.speeding = (cfg.speeding + dir + 4) % 4;
+        if (r.act == 10) { bool rush = std::string(styleName()) != "Rush"; cfg.speeding = rush ? 3 : 0; cfg.cutIn = cfg.breakRules = rush; }
+        else if (o.flag) cfg.*o.flag = !(cfg.*o.flag); else cfg.speeding = (cfg.speeding + dir + 4) % 4;
         cfg.save(); driver::settingsChanged(); click(); build();
         return;
     }
@@ -148,16 +152,19 @@ void card() {
 }
 }  // namespace
 
-void reset() { open = settings = false; rows.clear(); row = top = 0; taps = 0; keyDown = false; downAt = padAt = 0; noteAt = hintAt = -100000; shown = 0; holdUsed = padUsed = false; }
+void reset() { open = settings = false; rows.clear(); row = top = 0; taps = 0; keyDown = false; pedals = 0; downAt = padAt = 0; noteAt = hintAt = -100000; shown = 0; holdUsed = padUsed = false; }
 bool menuOpen() { return open; }
 void openMenu() { open = true; settings = false; row = top = 0; build(); click(); }
 void say(const std::string& title, const std::string& sub) { noteTitle = title; noteSub = sub; noteAt = F.now; }
 
 void key(int vk, bool down) {   // called from the game's window thread
+    if (vk == 'W' || vk == 'S') { int bit = vk == 'W' ? 1 : 2; if (down) pedals |= bit; else pedals &= ~bit; }
     if (vk != cfg.key) return;
     if (!down && keyDown) ++taps;
     keyDown = down;
 }
+
+bool pedalKeys() { return pedals != 0; }
 
 void press(bool isMenu) {
     if (isMenu) { if (open) open = false; else openMenu(); return; }

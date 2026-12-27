@@ -31,7 +31,7 @@ bool snapshot() {   // false when the player has become someone else
 void resetAll() { F = {}; driver::reset(); places::reset(); ui::reset(); online = false; }
 
 void tick() {
-    if (!started) { started = true; logLine("Designated Driver ready"); }
+    if (!started) { started = true; logLine("Designated Driver 1.1 ready: speeding %d, cutting in %d, breaking rules %d", cfg.speeding, int(cfg.cutIn), int(cfg.breakRules)); }
     if (N::NETWORK_IS_GAME_IN_PROGRESS()) {   // story mode only
         if (!online) { online = true; driver::stop(nullptr, true); logLine("online session detected, staying out of it"); }
         return;
