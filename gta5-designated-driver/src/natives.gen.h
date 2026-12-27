@@ -17,6 +17,7 @@ inline bool DOES_ENTITY_EXIST(int a0) { return invoke<bool>(0x7239B21A38F536BAul
 inline void DRAW_RECT(float a0, float a1, float a2, float a3, int a4, int a5, int a6, int a7, bool a8) { invoke<void>(0x3A618A217E5154F0ull, a0, a1, a2, a3, a4, a5, a6, a7, a8); }
 inline void END_TEXT_COMMAND_DISPLAY_HELP(int a0, bool a1, bool a2, int a3) { invoke<void>(0x238FFE5C7B0498A6ull, a0, a1, a2, a3); }
 inline void END_TEXT_COMMAND_DISPLAY_TEXT(float a0, float a1, int a2) { invoke<void>(0xCD015E5BB0D96A57ull, a0, a1, a2); }
+inline float GET_APPROX_HEIGHT_FOR_AREA(float a0, float a1, float a2, float a3) { return invoke<float>(0x8ABE8608576D9CE3ull, a0, a1, a2, a3); }
 inline int GET_BLIP_COLOUR(int a0) { return invoke<int>(0xDF729E8D20CF7327ull, a0); }
 inline Vec3 GET_BLIP_COORDS(int a0) { return invoke<Vec3>(0x586AFE3FF72D996Eull, a0); }
 inline Vec3 GET_BLIP_INFO_ID_COORD(int a0) { return invoke<Vec3>(0xFA7C7F0AADF25D09ull, a0); }
@@ -29,6 +30,7 @@ inline float GET_CONTROL_NORMAL(int a0, int a1) { return invoke<float>(0xEC3C9B8
 inline Vec3 GET_ENTITY_COORDS(int a0, bool a1) { return invoke<Vec3>(0x3FEF770D40960D5Aull, a0, a1); }
 inline float GET_ENTITY_HEADING(int a0) { return invoke<float>(0xE83D4F9BA2A38914ull, a0); }
 inline float GET_ENTITY_HEIGHT_ABOVE_GROUND(int a0) { return invoke<float>(0x1DD55701034110E5ull, a0); }
+inline void GET_ENTITY_MATRIX(int a0, NVec3* a1, NVec3* a2, NVec3* a3, NVec3* a4) { invoke<void>(0xECB2FC7235A7D137ull, a0, a1, a2, a3, a4); }
 inline Hash GET_ENTITY_MODEL(int a0) { return invoke<Hash>(0x9F47B058362C84B5ull, a0); }
 inline Vec3 GET_ENTITY_VELOCITY(int a0) { return invoke<Vec3>(0x4805D2B1D8CF94A9ull, a0); }
 inline int GET_FIRST_BLIP_INFO_ID(int a0) { return invoke<int>(0x1BEDE233E6CD2A1Full, a0); }
@@ -36,6 +38,7 @@ inline float GET_FRAME_TIME() { return invoke<float>(0x15C40837039FFAF7ull); }
 inline int GET_GAME_TIMER() { return invoke<int>(0x9CD27B0045628463ull); }
 inline bool GET_GROUND_Z_FOR_3D_COORD(float a0, float a1, float a2, float* a3, bool a4, bool a5) { return invoke<bool>(0xC906A7DAB05C8D2Bull, a0, a1, a2, a3, a4, a5); }
 inline Hash GET_HASH_OF_MAP_AREA_AT_COORDS(float a0, float a1, float a2) { return invoke<Hash>(0x7EE64D51E8498728ull, a0, a1, a2); }
+inline int GET_LANDING_GEAR_STATE(int a0) { return invoke<int>(0x9B0F3DCA3DB0F4CDull, a0); }
 inline bool GET_MISSION_FLAG() { return invoke<bool>(0xA33CDCCDA663159Eull); }
 inline void GET_MODEL_DIMENSIONS(Hash a0, NVec3* a1, NVec3* a2) { invoke<void>(0x03E8D3D5F549087Aull, a0, a1, a2); }
 inline int GET_NEXT_BLIP_INFO_ID(int a0) { return invoke<int>(0x14F96AA50D6FBEA7ull, a0); }
@@ -77,6 +80,7 @@ inline bool IS_THIS_MODEL_A_PLANE(Hash a0) { return invoke<bool>(0xA0948AB42D7BA
 inline bool IS_THIS_MODEL_A_TRAIN(Hash a0) { return invoke<bool>(0xAB935175B22E822Bull, a0); }
 inline bool IS_USING_KEYBOARD_AND_MOUSE(int a0) { return invoke<bool>(0xA571D46727E2B718ull, a0); }
 inline bool IS_VEHICLE_DRIVEABLE(int a0, bool a1) { return invoke<bool>(0x4C241E39B23DF959ull, a0, a1); }
+inline bool IS_VEHICLE_ON_ALL_WHEELS(int a0) { return invoke<bool>(0xB104CD1BABF302E2ull, a0); }
 inline bool IS_VEHICLE_SEAT_FREE(int a0, int a1, bool a2) { return invoke<bool>(0x22AC59A870E6A669ull, a0, a1, a2); }
 inline bool IS_VEHICLE_STOPPED_AT_TRAFFIC_LIGHTS(int a0) { return invoke<bool>(0x2959F696AE390A99ull, a0); }
 inline bool IS_WAYPOINT_ACTIVE() { return invoke<bool>(0x1DD1F58F493F1DA5ull); }
@@ -91,8 +95,10 @@ inline void SET_DRIVER_ABILITY(int a0, float a1) { invoke<void>(0xB195FFA8042FC5
 inline void SET_DRIVER_AGGRESSIVENESS(int a0, float a1) { invoke<void>(0xA731F608CA104E3Cull, a0, a1); }
 inline void SET_DRIVE_TASK_CRUISE_SPEED(int a0, float a1) { invoke<void>(0x5C9B84BD7D31D908ull, a0, a1); }
 inline void SET_DRIVE_TASK_DRIVING_STYLE(int a0, int a1) { invoke<void>(0xDACE1BE37D88AF67ull, a0, a1); }
+inline void SET_ENTITY_ANGULAR_VELOCITY(int a0, float a1, float a2, float a3) { invoke<void>(0x8339643499D1222Eull, a0, a1, a2, a3); }
 inline void SET_ENTITY_COORDS(int a0, float a1, float a2, float a3, bool a4, bool a5, bool a6, bool a7) { invoke<void>(0x06843DA7060A026Bull, a0, a1, a2, a3, a4, a5, a6, a7); }
 inline void SET_ENTITY_HEADING(int a0, float a1) { invoke<void>(0x8E2530AA8ADA980Eull, a0, a1); }
+inline void SET_ENTITY_VELOCITY(int a0, float a1, float a2, float a3) { invoke<void>(0x1C99BB7B6E96D16Full, a0, a1, a2, a3); }
 inline void SET_NEW_WAYPOINT(float a0, float a1) { invoke<void>(0xFE43368D2AA4F2FCull, a0, a1); }
 inline void SET_TEXT_CENTRE(bool a0) { invoke<void>(0xC02F4DBFB51D988Bull, a0); }
 inline void SET_TEXT_COLOUR(int a0, int a1, int a2, int a3) { invoke<void>(0xBE6B23FFA53FB442ull, a0, a1, a2, a3); }
@@ -112,6 +118,7 @@ inline void TASK_BOAT_MISSION(int a0, int a1, int a2, int a3, float a4, float a5
 inline void TASK_ENTER_VEHICLE(int a0, int a1, int a2, int a3, float a4, int a5, const char* a6) { invoke<void>(0xC20E50AA46D09CA8ull, a0, a1, a2, a3, a4, a5, a6); }
 inline void TASK_HELI_MISSION(int a0, int a1, int a2, int a3, float a4, float a5, float a6, int a7, float a8, float a9, float a10, int a11, int a12, float a13, int a14) { invoke<void>(0xDAD029E187A2BEB4ull, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14); }
 inline void TASK_LEAVE_VEHICLE(int a0, int a1, int a2) { invoke<void>(0xD3DBCE61A490BE02ull, a0, a1, a2); }
+inline void TASK_PLANE_LAND(int a0, int a1, float a2, float a3, float a4, float a5, float a6, float a7) { invoke<void>(0xBF19721FA34D32C0ull, a0, a1, a2, a3, a4, a5, a6, a7); }
 inline void TASK_PLANE_MISSION(int a0, int a1, int a2, int a3, float a4, float a5, float a6, int a7, float a8, float a9, float a10, float a11, float a12, bool a13) { invoke<void>(0x23703CD154E83B88ull, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13); }
 inline void TASK_VEHICLE_DRIVE_TO_COORD(int a0, int a1, float a2, float a3, float a4, float a5, int a6, Hash a7, int a8, float a9, float a10) { invoke<void>(0xE2A2AA2F659D77A7ull, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10); }
 inline void TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE(int a0, int a1, float a2, float a3, float a4, float a5, int a6, float a7) { invoke<void>(0x158BB33F920D360Cull, a0, a1, a2, a3, a4, a5, a6, a7); }

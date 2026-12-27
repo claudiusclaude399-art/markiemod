@@ -3,7 +3,7 @@
 A story-mode autopilot for **GTA V Enhanced**. It drives you to your waypoint, to mission objectives and mission
 starts, or to the nearest shop, and **obeys the rules of the road unless you tell it not to**.
 
-> **Status:** 1.1. The first version ran in the real game; the changes in 1.1 have only been tested in a simulated city. See [Testing](#testing).
+> **Status:** 1.2. The first version ran in the real game; 1.1 (weaving) and 1.2 (landing planes) have only been tested in a simulator. See [Testing](#testing).
 
 ## Install
 
@@ -25,7 +25,7 @@ Tapping goes to your waypoint, or to the mission objective, or (outside missions
 waypoint left over from before a mission gives way to the mission. If you are on foot and your last car is close,
 you walk to it first. During missions it waits after each objective and drives on when there is a new one.
 
-Cars and bikes drive all the way. Boats and helicopters go there and stop or land. Planes fly there and circle: the landing is yours.
+Cars and bikes drive all the way. Boats and helicopters go there and stop or land. Planes land at the runway nearest your waypoint: see [Planes](#planes).
 
 ## Driving
 
@@ -53,11 +53,25 @@ turn both on if you want it to cut all the way.
 
 It checks that the car answers. If the game ignores its steering, it says so in the log and leaves the driving to the game.
 
+## Planes
+
+Take off yourself, then tap the drive key. It lands at the runway nearest your waypoint, stops, and taxis up to
+230 m if the way is clear for the wings. Runways: **McKenzie Field**, **Sandy Shores** and **Los Santos International**.
+Big planes skip McKenzie, which is too short for them. Throttle or rudder takes over at any moment.
+
+In missions it follows the plane you are told to follow, passes low over markers out in the open, and lands when the
+marker is beside a runway. It does not press anything for you, so drops and shooting are still yours.
+
+If something is on the runway or in the way it goes round, and hands the plane back high up when it cannot get in.
+The mod sets the plane's speed and direction itself. If the game will not allow that, it says so in the log
+and asks the game's own pilot to land instead, which is less certain.
+
 ## Limits
 
 - Red lights are handled by the game's own driver, because mods cannot see what colour a light is.
 - Chases, races and timed missions may need the rule settings switched on, or you at the wheel.
 - Rush is reckless. It avoids cars well in testing, but real traffic can do things the tests do not.
+- Runway positions come from map data. Trees, wires and parked planes that are not in that data have to be spotted in flight.
 - Other drivers in Los Santos can still hit you.
 - Story mode only. It does nothing in online sessions.
 
@@ -68,9 +82,10 @@ It checks that the car answers. If the game ignores its steering, it says so in 
 ### Testing
 
 The tests run the real plugin code in a small city with lanes, lights, traffic and people crossing. The stand-in driver
-there ignores cars and people on purpose, so any safe stopping comes from the plugin. They cannot show how
-the game's own driver behaves. If something is off, look in `DesignatedDriver.log`:
-it records what the car stopped for, and whether steering by hand works in your game.
+there ignores cars and people on purpose, so any safe stopping comes from the plugin. For planes there are
+the real runway positions with made-up hills, wind, trees and parked planes. None of it can show how
+the game's own driver behaves or how a real plane handles. If something is off, look in `DesignatedDriver.log`:
+it records what the car stopped for, whether steering by hand works in your game, and how each landing went.
 
 Native names come from [alloc8or/gta5-nativedb-data](https://github.com/alloc8or/gta5-nativedb-data).
 Unofficial fan project, not affiliated with Rockstar Games.

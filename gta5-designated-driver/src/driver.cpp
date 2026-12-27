@@ -464,13 +464,27 @@ void afloat() {
 void flying() {
     float left = flat(goal.pos, F.pos), up = N::GET_ENTITY_HEIGHT_ABOVE_GROUND(veh);
     if (ride == Ride::Plane) {
+        if (goal.pos.z == 0 && F.now - roadAt > 700) locateRoad();
         if (!taskHash) {
-            N::TASK_PLANE_MISSION(F.me, veh, 0, 0, goal.pos.x, goal.pos.y, goal.pos.z, 4, 60.f, 0.f, -1.f, std::fmax(F.pos.z, goal.pos.z + 300), 120.f, true);
-            if (N::GET_VEHICLE_HAS_LANDING_GEAR(veh)) N::CONTROL_LANDING_GEAR(veh, 1);
+            const char* field = flight::begin(veh, goal.pos, goal.entity, goal.kind == Kind::Waypoint);
             taskHash = 1; taskAt = F.now; taskPos = goal.pos;
+            if (field) {
+                char b[96]; float off = flight::fromStrip(); bool metric = N::SHOULD_USE_METRIC_MEASUREMENTS();
+                if (off > 400) std::snprintf(b, sizeof b, "The nearest runway, %.1f %s from there.", double(metric ? off / 1000 : off / 1609.34f), metric ? "km" : "miles"); else std::snprintf(b, sizeof b, "Sit back.");
+                ui::say(std::string("LANDING AT ") + field, b);
+            }
         }
-        if (left < 500 && !noted) { noted = true; ui::say("OVERHEAD", "Circling. Take the controls to land."); }
-        why = left < 900 ? "Circling" : "";
+        flight::retarget(goal.pos, goal.entity);
+        flight::Result r = flight::update();
+        why = flight::status();
+        if (r == flight::Result::Failed) { stop("I can't get in there. Your controls."); return; }
+        if (r == flight::Result::Here || r == flight::Result::Landed) {
+            bool mission = goal.kind == Kind::Objective && F.mission && cfg.keepGoing, here = r == flight::Result::Here;
+            letGo();
+            if (mission) { doneBlip = goal.blip; donePos = goal.pos; enter(St::Waiting); } else st = St::Off;
+            if (here) ui::say("YOU'RE HERE", goal.name); else ui::say("LANDED", flight::canTaxi(goal.pos) ? "Taxi the last bit yourself." : "This is the nearest runway.");
+        }
+        if (goal.entity || flight::rolling() || flat(goal.pos, taskPos) < 25) return;
     } else {
         if (goal.pos.z == 0 && F.now - roadAt > 700) locateRoad();
         bool canLand = goal.pos.z != 0 && left < 220;
@@ -519,7 +533,7 @@ void begin() {
     ride = N::IS_THIS_MODEL_A_PLANE(m) ? Ride::Plane : N::IS_THIS_MODEL_A_HELI(m) ? Ride::Heli : N::IS_THIS_MODEL_A_BOAT(m) || N::IS_THIS_MODEL_A_JETSKI(m) ? Ride::Boat : N::IS_THIS_MODEL_A_TRAIN(m) ? Ride::Other : Ride::Road;
     if (ride == Ride::Other) { st = St::Off; ui::say("CAN'T DRIVE THIS", "Try a car, bike, boat or aircraft."); return; }
     if (ride != Ride::Road && goal.kind == Kind::Cruise) { st = St::Off; ui::say("ROADS ONLY", "Driving around only works in a car or on a bike."); return; }
-    if (ride == Ride::Plane && N::GET_ENTITY_HEIGHT_ABOVE_GROUND(veh) < 12) { st = St::Off; ui::say("TAKE OFF FIRST", "Then I can fly you there."); return; }
+    if (ride == Ride::Plane && flight::onGround(veh) && !flight::canTaxi(goal.pos)) { st = St::Off; ui::say("TAKE OFF FIRST", "Then I can fly you there and land."); return; }
     takeWheel();
     lostAt = 0; noted = false; buddyAt = F.now; doneBlip = 0;
     goal.roadKnown = false; goal.offRoad = 0;
@@ -536,7 +550,7 @@ int limitAt(Vec3 p, float* mps) {
     return f;
 }
 
-void reset() { st = St::Off; goal = {}; veh = 0; halted = false; signal = 0; taskHash = 0; sizes.clear(); course::reset(); weave::forget(); handAt = 0; blocker = passing = 0; passUntil = 0; doneBlip = 0; hornAt = 0; why.clear(); }
+void reset() { st = St::Off; goal = {}; veh = 0; halted = false; signal = 0; taskHash = 0; sizes.clear(); course::reset(); flight::reset(); weave::forget(); handAt = 0; blocker = passing = 0; passUntil = 0; doneBlip = 0; hornAt = 0; why.clear(); }
 bool on() { return st != St::Off && st != St::Waiting; }
 bool waiting() { return st == St::Waiting; }
 
@@ -605,7 +619,7 @@ void update() {
         return;
     }
     if (st != St::Arriving && takenOver()) { stop("You're driving."); return; }
-    if (!N::IS_VEHICLE_DRIVEABLE(veh, false)) { stop("The engine's had it."); return; }
+    if (!N::IS_VEHICLE_DRIVEABLE(veh, false) && (ride != Ride::Plane || flight::rolling() || N::IS_ENTITY_DEAD(veh, false))) { stop("The engine's had it."); return; }   // a plane with a dead engine can still be glided in
     if (st == St::Arriving) {
         if (F.speed < 0.35f || F.now - since > 5000) {
             bool mission = goal.kind == Kind::Objective && F.mission && cfg.keepGoing;

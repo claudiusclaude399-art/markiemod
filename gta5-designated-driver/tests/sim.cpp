@@ -22,7 +22,7 @@ struct World {
     double t = 100000; float dt = 1.f / 30;
     bool wp = false, mission = false, cutscene = false, online = false, paused = false, control = true, routeOk = true, nodesOk = true, keyboard = true, blocked = false, taskEats = false;
     int gpsSlotShift = 0; bool hop = true, alleys = false, allGreen = false; int steerWorks = 3; float steerSign = 1, steerGain = 1; bool pedalsWork = true;
-    std::map<int, float> shown; bool rayHit = false; Vec3 rayAt; float bias = 0, lagU = 0; std::map<int, float> inject; std::vector<Vec3> posts; float aiLane = 3.2f; int passes = 0, hands = 0, stops = 0; float slowFor = 0; bool rolling = false, showStops = false; std::set<int> aheadOf; bool wasHands = false;
+    std::map<int, float> shown; bool rayHit = false; Vec3 rayAt, rayN{1, 0, 0}; float bias = 0, lagU = 0; std::map<int, float> inject; std::vector<Vec3> posts; float aiLane = 3.2f; int passes = 0, hands = 0, stops = 0; float slowFor = 0; bool rolling = false, showStops = false; std::set<int> aheadOf; bool wasHands = false;
     std::map<int, float> axis; std::set<int> down, prev;
     struct { std::string kind; Vec3 to; float speed = 0, stop = 0; int flags = 0, status = 7; int until = 0, action = 0; std::vector<Vec3> path; size_t at = 0; Hash hash = 0; } task;
     float shift = 0; float haltIn = -1; int leave = -1, retasks = 0, horns = 0, resets = 0, sig = 0, signalled = 0; float ground = 0;
@@ -33,6 +33,31 @@ struct World {
     float minGap = 1e9f, maxOver = 0, maxDecel = 0, decel = 0, overFor = 0; int crashes = 0, hitBy = 0, hitPeople = 0, redRuns = 0; bool inBox = false; std::string crashNote; std::vector<std::string> trail; double inBoxSince = 0, noteAt = 0; std::set<int> touching;
     void err(const std::string& e) { if (errors.size() < 30 && std::find(errors.begin(), errors.end(), e) == errors.end()) errors.push_back(e); }
 } W;
+
+// ---- the sky: real runway positions, made-up hills, wind, and a plane that only does roughly as it is told
+struct Tree { Vec3 p; float r, top; };
+struct Field { const char* name; Vec3 a, b; };
+static const Field kFields[] = {{"McKenzie", {1932.5f, 4705.2f, 40.2f}, {2146.2f, 4805.f, 40.2f}}, {"Sandy", {1101.8f, 3081.8f, 39.4f}, {1682.f, 3241.5f, 39.8f}}, {"LSIA", {-1637.8f, -2775.5f, 12.9f}, {-860.8f, -3223.2f, 12.9f}}};
+struct Sky {
+    bool on = false, obey = true, heights = true, wheelsTold = true, touched = false, ground = false, halted = false; Vec3 v, f{0, 1, 0}, u{0, 0, 1}, w, wantV, wantW; bool setV = false, setW = false; float wind = 1, follow = 1; int gear = 0;
+    std::vector<Tree> trees; float downS = 0, downD = 0, downVz = 0, downV = 0, downPitch = 0, downRoll = 0, stopS = 0, minClear = 1e9f, maxBank = 0, maxAgl = 0, passed = 1e9f, topSpeed = 0; int field = -1; bool gearDown = false; std::string crash; Vec3 mark; std::vector<Vec3> track;
+} S;
+static float sOf(const Field& k, Vec3 p) { return (p - k.a).flat().dot((k.b - k.a).flat().norm()); }
+static float dOf(const Field& k, Vec3 p) { return (p - k.a).flat().dot(leftOf((k.b - k.a).flat().norm())); }
+static float fromField(const Field& k, Vec3 p) { float L = (k.b - k.a).flat().len(), t = clampv(sOf(k, p), 0.f, L); return (p - (k.a + (k.b - k.a).flat().norm() * t)).flat().len(); }
+static float land(float x, float y) {   // lake, sea, desert, and mountains to the north and west
+    float z = 42 + 16 * std::sin(x / 310) * std::cos(y / 270) + 9 * std::sin(x / 97 + y / 131);
+    if (y > 5050) z += (y - 5050) * 0.55f;
+    if (y < 2500 && y > -800) z += 160 + 120 * std::sin(x / 700) * std::sin(y / 600);
+    if (x < -900 && y > 1500) z += std::fmin(400.f, (-900 - x) * 0.4f);
+    if (y < -2300) z = 8;
+    float lx = (x - 900) / 950, ly = (y - 4200) / 420; if (lx * lx + ly * ly < 1) z = 30;
+    if (y < -3400 || x < -2000 - (y > 0 ? 2500 : 0) || x > 3600) z = 0;
+    for (const Field& k : kFields) { float m = clampv((fromField(k, {x, y, 0}) - 90) / 450, 0.f, 1.f); z = k.a.z + (z - k.a.z) * m; }
+    return z;
+}
+static float halfSpan(Hash m) { return m == 106 ? 19.7f : 5.5f; }
+static float legs(Hash m) { return m == 106 ? 1.88f : 1.65f; }
 constexpr float kBlock = 120, kLane = 3.2f;
 constexpr int kGrid = 6;
 static std::vector<Vec3> kLights;
@@ -148,7 +173,40 @@ static void stepMine(float dt) {
     W.decel += ((before - c.v) / dt - W.decel) * std::fmin(1.f, dt * 5); W.maxDecel = std::fmax(W.maxDecel, W.decel);
     c.pos = c.pos + headingDir(c.heading) * c.v * dt;
 }
+static Vec3 crossV(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+static void stepPlane(float dt) {
+    Car& c = mine(); static Rng g; float legsLen = legs(c.model);
+    if (S.setV && S.obey) S.v = S.v + (S.wantV - S.v) * S.follow; else { S.v = S.v * (1 - 0.05f * dt); S.v.z -= 1.5f * dt; }
+    if (S.setW) S.w = S.w + (S.wantW - S.w) * 0.8f; else S.w = S.w * (1 - 1.5f * dt);
+    S.setV = S.setW = false;
+    S.v = S.v + Vec3{g.range(-6, 6), g.range(-6, 6), g.range(-7, 5)} * (S.wind * dt * 1.5f);   // gusts, and lift that does not quite balance
+    S.w = S.w + Vec3{g.range(-1, 1), g.range(-1, 1), g.range(-1, 1)} * (S.wind * dt * 1.5f);
+    if (W.haltIn >= 0 && S.ground) S.v = S.v.flat().norm() * std::fmax(0.f, S.v.flat().len() - 8 * dt);
+    S.f = (S.f + crossV(S.w, S.f) * dt).norm(); S.u = (S.u + crossV(S.w, S.u) * dt); S.u = (S.u - S.f * S.u.dot(S.f)).norm();
+    c.pos = c.pos + S.v * dt; c.heading = dirHeading(S.f); c.v = S.v.len();
+    float gz = land(c.pos.x, c.pos.y), h = c.pos.z - legsLen - gz, roll = std::asin(clampv(crossV(S.f, S.u).z, -1.f, 1.f)) * kDeg, pitch = std::asin(clampv(S.f.z, -1.f, 1.f)) * kDeg;
+    int k = 0; for (int i = 1; i < 3; ++i) if (fromField(kFields[i], c.pos) < fromField(kFields[k], c.pos)) k = i;
+    const Field& fd = kFields[k]; float off = fromField(fd, c.pos);
+    if (h <= 0) {
+        if (!S.touched) { S.touched = true; S.field = k; S.downS = sOf(fd, c.pos); S.downD = dOf(fd, c.pos); S.downVz = S.v.z; S.downV = c.v; S.downPitch = pitch; S.downRoll = roll; S.gearDown = S.gear == 0; }
+        if (S.v.z < -4.5f) S.crash = "hit the ground hard";
+        if (std::fabs(roll) > 12 && c.v > 10) S.crash = "wing tip on the ground";
+        if (S.gear != 0) S.crash = "landed on its belly";
+        if (off > 9 && c.v > 14) S.crash = "off the runway at speed";
+        c.pos.z = gz + legsLen; S.v.z = std::fmax(0.f, S.v.z); S.ground = true; S.f.z *= 1 - std::fmin(1.f, 3 * dt); S.f = S.f.norm(); S.u = {0, 0, 1};
+        float side = S.v.flat().dot(leftOf(S.f)); S.v = S.v - leftOf(S.f) * (side * std::fmin(1.f, 4 * dt)); if (W.haltIn < 0) S.v = S.v * (1 - 0.1f * dt);
+    } else { if (h > 0.3f) S.ground = false; if (h > 1) { S.maxBank = std::fmax(S.maxBank, std::fabs(roll)); } }
+    if (S.ground && !S.halted) { S.stopS = sOf(fd, c.pos); if (c.v < 1.5f) S.halted = true; }
+    if (off > 950 && driver::on()) { S.minClear = std::fmin(S.minClear, h); S.maxAgl = std::fmax(S.maxAgl, h); }
+    S.passed = std::fmin(S.passed, flatD(c.pos, S.mark)); S.topSpeed = std::fmax(S.topSpeed, c.v);
+    Vec3 l = leftOf(S.f.flat().norm());
+    for (const Tree& t : S.trees) { Vec3 d = (t.p - c.pos).flat(); float y = std::fabs(d.dot(S.f.flat().norm())), x = std::fabs(d.dot(l)); if (y < 4 + t.r && x < halfSpan(c.model) + t.r && c.pos.z - 1 < t.top && c.v > 1) S.crash = "hit something standing up"; }
+    for (auto& [id, o] : W.cars) if (id != W.veh && flatD(o.pos, c.pos) < halfSpan(c.model) + 2 && std::fabs(o.pos.z - c.pos.z) < 5 && c.v > 1) S.crash = "hit a parked plane";
+    for (auto& [id, o] : W.cars) if (id != W.veh && o.pos.z > 60) o.pos = o.pos + headingDir(o.heading) * o.v * dt;
+    if (int(W.t / 500) != int((W.t - dt * 1000) / 500)) S.track.push_back({c.pos.x, c.pos.y, c.pos.z});
+}
 static void stepWorld(float dt) {
+    if (S.on) { stepPlane(dt); return; }
     stepMine(dt);
     std::vector<int> gone;
     for (auto& [id, c] : W.cars) if (id != W.veh && !c.path.empty()) {
@@ -187,6 +245,7 @@ static std::string sa(int i) { return W.args[size_t(i)] ? reinterpret_cast<const
 template <class T> static T* pa(int i) { return reinterpret_cast<T*>(W.args[size_t(i)]); }
 static void rf(float f) { std::memset(W.ret, 0, 8); std::memcpy(W.ret, &f, 4); }
 static void ri(int v) { W.ret[0] = uint32_t(v); }
+static bool isPlane(int m) { return m == 103 || m == 106; }
 static NVec3 nv(Vec3 v) { return {v.x, 0, v.y, 0, v.z, 0}; }
 static void rv(Vec3 v) { NVec3 n = nv(v); std::memcpy(W.ret, &n, sizeof n); }
 static bool alive(int e) { return W.cars.count(e) || W.people.count(e); }
@@ -208,7 +267,7 @@ using Fn = std::function<void()>;
 static std::map<std::string, Fn>& table() {
     static std::map<std::string, Fn> t; if (!t.empty()) return t;
     for (const char* n : {"DRAW_RECT", "SET_TEXT_FONT", "SET_TEXT_SCALE", "SET_TEXT_COLOUR", "SET_TEXT_DROPSHADOW", "SET_TEXT_CENTRE", "SET_TEXT_RIGHT_JUSTIFY", "SET_TEXT_WRAP", "BEGIN_TEXT_COMMAND_DISPLAY_TEXT", "END_TEXT_COMMAND_DISPLAY_TEXT", "BEGIN_TEXT_COMMAND_DISPLAY_HELP",
-         "END_TEXT_COMMAND_DISPLAY_HELP", "PLAY_SOUND_FRONTEND", "DISABLE_CONTROL_ACTION", "SET_DRIVER_ABILITY", "SET_DRIVER_AGGRESSIVENESS", "SET_CINEMATIC_MODE_ACTIVE", "SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "CONTROL_LANDING_GEAR", "CLEAR_PRIMARY_VEHICLE_TASK"}) t[n] = [] {};
+         "END_TEXT_COMMAND_DISPLAY_HELP", "PLAY_SOUND_FRONTEND", "DISABLE_CONTROL_ACTION", "SET_DRIVER_ABILITY", "SET_DRIVER_AGGRESSIVENESS", "SET_CINEMATIC_MODE_ACTIVE", "SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "CLEAR_PRIMARY_VEHICLE_TASK"}) t[n] = [] {};
     t["ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME"] = [] { if (sa(0).size() > 99) W.err("text over 99 characters is cut off: " + sa(0)); W.texts.push_back(sa(0)); };
     t["IS_WAYPOINT_ACTIVE"] = [] { ri(W.wp); };
     t["GET_FIRST_BLIP_INFO_ID"] = [] { int s = ia(0); W.calls["iter"] = 0; ri(0); for (auto& [b, m] : W.blips) if (m.sprite == s) { ri(b); W.calls["iter"] = b; return; } };
@@ -221,11 +280,11 @@ static std::map<std::string, Fn>& table() {
     t["DOES_BLIP_HAVE_GPS_ROUTE"] = [] { ri(W.blips[ia(0)].route); };
     t["SET_NEW_WAYPOINT"] = [] { for (auto it = W.blips.begin(); it != W.blips.end();) it = it->second.sprite == 8 ? W.blips.erase(it) : std::next(it); W.blips[W.nextBlip++] = {8, 84, {fa(0), fa(1), 0}, true, 0}; W.wp = true; };
     t["GET_POS_ALONG_GPS_TYPE_ROUTE"] = [] { bool ok; Vec3 g = goalOfRoute(ia(3), &ok); ri(0); if (!ok) return; static Vec3 cp, cg; static std::vector<Vec3> c; if (flatD(cp, myPos()) > 0.01f || flatD(cg, g) > 0.01f || c.empty()) { c = centreLine(myPos(), mine().heading, g); if (!W.hop && c.size() > 2) { Vec3 u = (c[2] - c[1]).flat().norm(); c[0] = c[1] + u * (c[0] - c[1]).flat().dot(u); } cp = myPos(); cg = g; } Vec3 p = along(c, fa(2), &ok); if (ok) { *pa<NVec3>(0) = nv(p); ri(1); } };
-    t["GET_CLOSEST_VEHICLE_NODE"] = [] { if (!W.nodesOk) { ri(0); return; } *pa<NVec3>(3) = nv(W.nodes[size_t(nearNode({fa(0), fa(1), 0}))].p); ri(1); };
+    t["GET_CLOSEST_VEHICLE_NODE"] = [] { if (S.on) { *pa<NVec3>(3) = nv({fa(0), fa(1), land(fa(0), fa(1))}); ri(1); return; } if (!W.nodesOk) { ri(0); return; } *pa<NVec3>(3) = nv(W.nodes[size_t(nearNode({fa(0), fa(1), 0}))].p); ri(1); };
     t["GET_CLOSEST_VEHICLE_NODE_WITH_HEADING"] = [] { int n = nearNode({fa(0), fa(1), 0}); *pa<NVec3>(3) = nv(W.nodes[size_t(n)].p); *pa<float>(4) = W.nodes[size_t(n)].to.empty() ? 0 : dirHeading(W.nodes[size_t(W.nodes[size_t(n)].to[0])].p - W.nodes[size_t(n)].p); ri(1); };
     t["GET_VEHICLE_NODE_PROPERTIES"] = [] { *pa<int>(3) = 5; *pa<int>(4) = W.nodes[size_t(nearNode({fa(0), fa(1), 0}))].flags; if (W.alleys && !(*pa<int>(4) & (Road::Junction | Road::Highway)) && int(std::fabs(fa(0)) + std::fabs(fa(1))) % 60 < 9) *pa<int>(4) = Road::SwitchedOff; ri(1); };
     t["GET_HASH_OF_MAP_AREA_AT_COORDS"] = [] { ri(int(fa(0) < 700 ? joaat("city") : joaat("countryside"))); };
-    t["GET_GROUND_Z_FOR_3D_COORD"] = [] { ri(0); if (flatD({fa(0), fa(1), 0}, myPos()) < 300) { *pa<float>(3) = 0.4f; ri(1); } };
+    t["GET_GROUND_Z_FOR_3D_COORD"] = [] { ri(0); if (S.on) { *pa<float>(3) = land(fa(0), fa(1)); ri(flatD({fa(0), fa(1), 0}, myPos()) < 300); return; } if (flatD({fa(0), fa(1), 0}, myPos()) < 300) { *pa<float>(3) = 0.4f; ri(1); } };
     t["CALCULATE_TRAVEL_DISTANCE_BETWEEN_POINTS"] = [] { rf(pathLen(centreLine({fa(0), fa(1), 0}, mine().heading, {fa(3), fa(4), 0}))); };
     t["TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE"] = [] { setTask("road", 0x21D33957, {fa(2), fa(3), fa(4)}, fa(5), ia(6), fa(7)); auto c = centreLine(mine().pos, mine().heading, W.task.to); W.task.path = lanes(c, W.aiLane); if (!c.empty() && flatD(c.back(), W.task.to) > 2 && flatD(c.back(), W.task.to) < 30) W.task.path.push_back(c.size() > 1 ? W.task.to + leftOf((c.back() - c[c.size() - 2]).flat().norm()) * 0 : W.task.to); };
     t["TASK_VEHICLE_DRIVE_TO_COORD"] = [] { setTask("coord", 0x93A5526E, {fa(2), fa(3), fa(4)}, fa(5), ia(8), fa(9)); W.task.path = {W.task.to}; };
@@ -233,6 +292,14 @@ static std::map<std::string, Fn>& table() {
     t["TASK_VEHICLE_DRIVE_WANDER"] = [] { setTask("wander", 0xF09B15B3, {}, fa(2), ia(3), 0); W.task.path = lanes(centreLine(mine().pos, mine().heading, {kBlock * 4, kBlock * 4, 0})); };
     t["TASK_VEHICLE_TEMP_ACTION"] = [] { if (ia(2) > 32 || ia(2) == 16 || ia(2) == 18) W.err("dangerous temp action"); setTask("temp", 0x81B4D53A, {}, 5, 0, 0); W.task.action = ia(2); W.task.until = now() + ia(3); };
     t["TASK_BOAT_MISSION"] = [] { setTask("boat", 1, {fa(4), fa(5), fa(6)}, fa(8), ia(9), fa(10)); W.task.path = {W.task.to}; W.task.flags = 0; };
+    t["CONTROL_LANDING_GEAR"] = [] { if (ia(1) != 0 && ia(1) != 1) W.err("odd landing gear state"); S.gear = ia(1) == 0 ? 0 : 4; };
+    t["GET_LANDING_GEAR_STATE"] = [] { ri(S.gear); };
+    t["SET_ENTITY_VELOCITY"] = [] { S.wantV = {fa(1), fa(2), fa(3)}; S.setV = true; if (std::isnan(fa(1) + fa(2) + fa(3))) W.err("NaN velocity"); if (S.wantV.len() > 115) W.err("absurd velocity"); if ((S.wantV - S.v).len() > 12 && S.obey) W.err("velocity jumps"); };
+    t["SET_ENTITY_ANGULAR_VELOCITY"] = [] { S.wantW = {fa(1), fa(2), fa(3)}; S.setW = true; if (std::isnan(fa(1) + fa(2) + fa(3)) || S.wantW.len() > 2) W.err("bad turn rate"); };
+    t["GET_ENTITY_MATRIX"] = [] { *pa<NVec3>(1) = nv(S.f); *pa<NVec3>(2) = nv(crossV(S.f, S.u)); *pa<NVec3>(3) = nv(S.u); *pa<NVec3>(4) = nv(mine().pos); };
+    t["IS_VEHICLE_ON_ALL_WHEELS"] = [] { ri(S.ground && S.wheelsTold); };
+    t["GET_APPROX_HEIGHT_FOR_AREA"] = [] { float best = 0; if (!S.heights) { rf(0); return; } for (int i = 0; i <= 4; ++i) for (int j = 0; j <= 4; ++j) best = std::fmax(best, land(lerpf(fa(0), fa(2), float(i) / 4), lerpf(fa(1), fa(3), float(j) / 4))); rf(best + 6); };
+    t["TASK_PLANE_LAND"] = [] { setTask("planeland", 1, {fa(5), fa(6), fa(7)}, 30, 0, 0); };
     t["TASK_HELI_MISSION"] = [] { setTask(ia(7) == 19 ? "land" : "heli", 1, {fa(4), fa(5), fa(6)}, fa(8), 0, ia(7) == 19 ? 1.f : 20.f); W.task.path = {W.task.to}; if (ia(7) == 19 && fa(6) == 0) W.err("asked to land at an unknown height"); };
     t["TASK_PLANE_MISSION"] = [] { setTask("plane", 1, {fa(4), fa(5), fa(6)}, fa(8), 0, 0); W.task.path = {W.task.to}; if (fa(11) < 100) W.err("plane sent dangerously low"); };
     t["SET_DRIVE_TASK_CRUISE_SPEED"] = [] { if (W.task.status == 1) W.task.speed = fa(1); if (fa(1) < 0 || std::isnan(fa(1))) W.err("bad cruise speed"); };
@@ -249,14 +316,14 @@ static std::map<std::string, Fn>& table() {
     t["SET_ENTITY_HEADING"] = [] { mine().heading = fa(1); };
     t["SET_VEHICLE_ON_GROUND_PROPERLY"] = [] { mine().upside = false; ri(1); };
     t["IS_ENTITY_UPSIDEDOWN"] = [] { ri(W.cars[ia(0)].upside); };
-    t["GET_ENTITY_HEIGHT_ABOVE_GROUND"] = [] { rf(mine().pos.z); };
+    t["GET_ENTITY_HEIGHT_ABOVE_GROUND"] = [] { rf(S.on ? mine().pos.z - land(mine().pos.x, mine().pos.y) : mine().pos.z); };
     t["DOES_ENTITY_EXIST"] = [] { ri(alive(ia(0))); };
     t["IS_ENTITY_DEAD"] = [] { ri(W.people.count(ia(0)) && W.people[ia(0)].hp <= 100); };
     t["GET_ENTITY_MODEL"] = [] { ri(int(W.cars.count(ia(0)) ? W.cars[ia(0)].model : 7)); };
     t["GET_ENTITY_COORDS"] = [] { rv(posOf(ia(0))); };
     t["GET_ENTITY_HEADING"] = [] { float h = W.cars.count(ia(0)) ? W.cars[ia(0)].heading : 0; rf(h < 0 ? h + 360 : h); };
-    t["GET_ENTITY_VELOCITY"] = [] { int e = ia(0); if (!W.cars.count(e)) { rv(W.people[e].vel); return; } Car& c = W.cars[e]; rv(headingDir(c.heading) * c.v + Vec3{0, c.drift != 0 && c.v > 3 ? (c.drift > 0 ? 1.2f : -1.2f) : 0, 0}); };
-        t["GET_MODEL_DIMENSIONS"] = [] { float w = halfW(Hash(W.args[0])), l = halfL(Hash(W.args[0])); *pa<NVec3>(1) = nv({-w, -l, -0.6f}); *pa<NVec3>(2) = nv({w, l, 0.8f}); };
+    t["GET_ENTITY_VELOCITY"] = [] { int e = ia(0); if (S.on && e == W.veh) { rv(S.v); return; } if (!W.cars.count(e)) { rv(W.people[e].vel); return; } Car& c = W.cars[e]; rv(headingDir(c.heading) * c.v + Vec3{0, c.drift != 0 && c.v > 3 ? (c.drift > 0 ? 1.2f : -1.2f) : 0, 0}); };
+    t["GET_MODEL_DIMENSIONS"] = [] { if (ia(0) == 103) { *pa<NVec3>(1) = nv({-5.5f, -3.7f, -1.65f}); *pa<NVec3>(2) = nv({5.5f, 4.f, 1.58f}); return; } if (ia(0) == 106) { *pa<NVec3>(1) = nv({-19.7f, -18.6f, -1.88f}); *pa<NVec3>(2) = nv({19.7f, 10.7f, 9.5f}); return; } float w = halfW(Hash(W.args[0])), l = halfL(Hash(W.args[0])); *pa<NVec3>(1) = nv({-w, -l, -0.6f}); *pa<NVec3>(2) = nv({w, l, 0.8f}); };
     auto nearList = [](bool cars) { auto* a = pa<int64_t>(1); int max = int(a[0]), n = 0; std::vector<std::pair<float, int>> v; if (cars) { for (auto& [id, c] : W.cars) v.push_back({flatD(c.pos, myPos()), id}); } else for (auto& [id, p] : W.people) if (id != W.me) v.push_back({flatD(posOf(id), myPos()), id}); std::sort(v.begin(), v.end()); for (auto& [d, id] : v) if (d < 200 && n < max) a[++n] = id; ri(n); };
     t["GET_PED_NEARBY_VEHICLES"] = [=] { nearList(true); };
     t["GET_PED_NEARBY_PEDS"] = [=] { nearList(false); };
@@ -270,10 +337,10 @@ static std::map<std::string, Fn>& table() {
     t["IS_PED_GROUP_MEMBER"] = [] { ri(W.people[ia(0)].group); };
     t["GET_PLAYERS_LAST_VEHICLE"] = [] { ri(W.last); };
     t["IS_VEHICLE_DRIVEABLE"] = [] { ri(1); };
-    t["GET_VEHICLE_ESTIMATED_MAX_SPEED"] = [] { rf(52); };
+    t["GET_VEHICLE_ESTIMATED_MAX_SPEED"] = [] { rf(isPlane(int(W.cars[ia(0)].model)) ? 77.f : 52.f); };
     t["IS_VEHICLE_STOPPED_AT_TRAFFIC_LIGHTS"] = [] { ri(W.cars[ia(0)].atLight); };
     t["GET_VEHICLE_HAS_LANDING_GEAR"] = [] { ri(1); };
-    t["IS_THIS_MODEL_A_PLANE"] = [] { ri(ia(0) == 103); }; t["IS_THIS_MODEL_A_HELI"] = [] { ri(ia(0) == 102); }; t["IS_THIS_MODEL_A_BOAT"] = [] { ri(ia(0) == 101); };
+    t["IS_THIS_MODEL_A_PLANE"] = [] { ri(isPlane(ia(0))); }; t["IS_THIS_MODEL_A_HELI"] = [] { ri(ia(0) == 102); }; t["IS_THIS_MODEL_A_BOAT"] = [] { ri(ia(0) == 101); };
     t["IS_THIS_MODEL_A_JETSKI"] = [] { ri(0); }; t["IS_THIS_MODEL_A_TRAIN"] = [] { ri(ia(0) == 104); };
     t["PLAYER_ID"] = [] { ri(0); }; t["PLAYER_PED_ID"] = [] { ri(W.me); }; t["IS_PLAYER_PLAYING"] = [] { ri(1); }; t["IS_PLAYER_CONTROL_ON"] = [] { ri(W.control); };
     for (const char* n : {"IS_PLAYER_SWITCH_IN_PROGRESS", "IS_PLAYER_BEING_ARRESTED", "IS_SCREEN_FADED_OUT", "GET_RANDOM_EVENT_FLAG", "SHOULD_USE_METRIC_MEASUREMENTS"}) t[n] = [] { ri(0); };
@@ -285,8 +352,9 @@ static std::map<std::string, Fn>& table() {
     t["SET_VEHICLE_STEER_BIAS"] = [] { W.bias = fa(1); if (std::isnan(fa(1)) || std::fabs(fa(1)) > 1) W.err("steer bias out of range"); };
     t["IS_POINT_ON_ROAD"] = [] { Vec3 p{fa(0), fa(1), 0}; ri(W.nodesOk && offRoadBy(p) < 0); };
     t["GET_CLOSEST_ROAD"] = [] { ri(0); if (!W.nodesOk) return; auto& n = W.nodes[size_t(nearNode({fa(0), fa(1), 0}))]; if (n.to.empty()) return; *pa<NVec3>(5) = nv(n.p); *pa<NVec3>(6) = nv(W.nodes[size_t(n.to[0])].p); *pa<int>(7) = *pa<int>(8) = n.lanes; ri(1); };
-    t["START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE"] = [] { Vec3 a{fa(0), fa(1), fa(2)}, b{fa(3), fa(4), fa(5)}; W.rayHit = false; float best = 1e9f, len = flatD(a, b); Vec3 u = (b - a).flat().norm(); for (Vec3 p : W.posts) { Vec3 d = (p - a).flat(); float y = d.dot(u); if (y > 0 && y < len && std::fabs(d.dot(leftOf(u))) < 0.3f && y < best) { best = y; W.rayHit = true; W.rayAt = a + u * y; } } ri(5); };
-    t["GET_SHAPE_TEST_RESULT"] = [] { *pa<int>(1) = W.rayHit; *pa<NVec3>(2) = nv(W.rayAt); *pa<NVec3>(3) = nv({1, 0, 0}); *pa<int>(4) = 0; ri(2); };
+    t["START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE"] = [] { Vec3 a{fa(0), fa(1), fa(2)}, b{fa(3), fa(4), fa(5)}; W.rayN = {1, 0, 0}; if (std::isnan(a.x + b.x + a.z + b.z)) W.err("NaN in a ray");
+        if (S.on) { W.rayHit = false; float len = (b - a).len(); for (float s = 0; s < len && !W.rayHit; s += 1) { Vec3 p = a + (b - a) * (s / len); if (p.z < land(p.x, p.y)) { W.rayHit = true; W.rayAt = p; W.rayN = {0, 0, 1}; } for (const Tree& t : S.trees) if (flatD(t.p, p) < t.r + 0.5f && p.z < t.top) { W.rayHit = true; W.rayAt = p; } for (auto& [id, o] : W.cars) if (id != W.veh && (o.pos - p).len() < 3) { W.rayHit = true; W.rayAt = p; } } ri(5); return; } W.rayHit = false; float best = 1e9f, len = flatD(a, b); Vec3 u = (b - a).flat().norm(); for (Vec3 p : W.posts) { Vec3 d = (p - a).flat(); float y = d.dot(u); if (y > 0 && y < len && std::fabs(d.dot(leftOf(u))) < 0.3f && y < best) { best = y; W.rayHit = true; W.rayAt = a + u * y; } } ri(5); };
+    t["GET_SHAPE_TEST_RESULT"] = [] { *pa<int>(1) = W.rayHit; *pa<NVec3>(2) = nv(W.rayAt); *pa<NVec3>(3) = nv(W.rayN); *pa<int>(4) = 0; ri(2); };
     t["IS_CONTROL_PRESSED"] = [] { int c = ia(1); ri(W.down.count(c) || (c == C::ThrottleUp && W.down.count(C::Gas)) || (c == C::ThrottleDown && W.down.count(C::Brake)) || (W.shown.count(c) && std::fabs(W.shown[c]) > 0.5f)); }; t["IS_DISABLED_CONTROL_PRESSED"] = [] { ri(0); };
     t["IS_CONTROL_JUST_PRESSED"] = [] { ri(W.down.count(ia(1)) && !W.prev.count(ia(1))); }; t["IS_DISABLED_CONTROL_JUST_PRESSED"] = [] { ri(0); };
     return t;
@@ -319,9 +387,19 @@ static std::string lastText; static bool sees(const std::string& s) { W.texts.cl
 static int blip(int sprite, int colour, Vec3 p, bool route, int ent = 0) { int b = W.nextBlip++; W.blips[b] = {sprite, colour, p, route, ent}; return b; }
 static void waypoint(Vec3 p) { for (auto it = W.blips.begin(); it != W.blips.end();) it = it->second.sprite == 8 ? W.blips.erase(it) : std::next(it); blip(8, 84, {p.x, p.y, 0}, true); W.wp = true; }
 static void fresh(Vec3 at, float heading) {
-    auto nodes = W.nodes; auto errs = W.errors; auto calls = W.calls; double t = W.t; W = {}; W.nodes = nodes; W.errors = errs; W.calls = calls; W.t = t + 5000;
+    auto nodes = W.nodes; auto errs = W.errors; auto calls = W.calls; double t = W.t; W = {}; W.nodes = nodes; W.errors = errs; W.calls = calls; W.t = t + 5000; S = {};
     W.cars[W.veh].pos = at; W.cars[W.veh].heading = heading; W.people[W.me].veh = W.veh;
     int key = cfg.key; cfg = {}; cfg.key = key; cfg.introDone = true; resetAll(); run(1.2f);
+}
+static void sky(Vec3 at, float heading, float speed, Hash model = 103) {   // start in the air
+    fresh(at, heading); mine().model = model; S.on = true; S.f = headingDir(heading); S.v = S.f * speed; mine().v = speed; S.gear = 4; resetAll(); step();
+}
+static bool landed() { return !driver::on(); }
+static Vec3 onStrip(int k, float s, float d = 0) { Vec3 u = (kFields[k].b - kFields[k].a).flat().norm(); return kFields[k].a + u * s + leftOf(u) * d; }
+static void goodLanding(const std::string& n, int field, float len) {
+    check(S.crash.empty(), n + ": in one piece (" + S.crash + ")"); check(S.touched && S.field == field, n + ": on the right runway");
+    check(S.downVz > -2.6f && std::fabs(S.downD) < 2.5f && std::fabs(S.downRoll) < 5 && S.downPitch > -3, n + ": touches down gently on the line"); check(S.gearDown, n + ": wheels down");
+    check(S.downS > -5 && S.stopS < len, n + ": stays on the runway");
 }
 static Vec3 lane(float x, float y, float heading) { return Vec3{x, y, 0} - leftOf(headingDir(heading)) * kLane; }
 static int car(Vec3 p, float h, float v, std::vector<Vec3> path = {}, bool driver = true) { int id = W.nextId++; Car c; c.pos = p; c.heading = h; c.v = v; c.want = v; c.path = std::move(path); c.driver = driver; W.cars[id] = c; return id; }
@@ -457,10 +535,47 @@ int main(int argc, char** argv) {
     if (sec("craft")) {
     { fresh({0, -900, 0}, 0); mine().model = 101; W.wp = true; waypoint({200, -500, 0}); tapKey(); check(runUntil(200, idle) && flatD(mine().pos, {200, -500, 0}) < 25, "boat arrives"); }
     { fresh({0, -900, 30}, 0); mine().model = 102; waypoint({200, 100, 0}); tapKey(); check(runUntil(200, [] { return W.task.kind == "land"; }), "helicopter goes in to land"); check(runUntil(60, [] { mine().pos.z = 1.2f; return idle(); }), "helicopter lands"); }
-    { fresh({0, -900, 0}, 0); mine().model = 103; waypoint({200, 100, 0}); tapKey(); check(idle(), "a parked plane is left alone"); mine().pos.z = 200; tapKey(); check(driver::on() && W.task.kind == "plane", "a flying plane is flown"); run(30); W.down = {C::ThrottleUp}; run(0.3f); check(idle(), "throttle takes the plane back"); }
     { fresh({0, 0, 0}, 0); mine().model = 104; waypoint({200, 100, 0}); tapKey(); check(idle(), "trains are left alone"); }
 
     }
+    if (sec("plane")) {
+    struct { const char* n; Vec3 at; float h, v; Vec3 to; int field; float len; Hash model; } L[] = {
+        {"McKenzie from the lake", {200, 3900, 160}, -60, 55, {2137, 4780, 0}, 0, 155, 103}, {"McKenzie from the wrong side", {3000, 4900, 260}, 90, 60, {2137, 4780, 0}, 0, 155, 103},
+        {"McKenzie from high up", {1700, 4500, 900}, -60, 70, {2100, 4770, 0}, 0, 155, 103}, {"McKenzie from low and close", {1500, 4400, 75}, 140, 45, {2137, 4780, 0}, 0, 155, 103},
+        {"Sandy Shores", {-500, 1200, 500}, 0, 60, {1700, 3260, 0}, 1, 580, 103}, {"the airport", {500, -500, 500}, 120, 70, {-1000, -2900, 0}, 2, 890, 103},
+        {"a big plane goes to a long runway", {0, 4000, 400}, -90, 70, {2137, 4780, 0}, 1, 580, 106}, {"a waypoint in the hills", {0, 3000, 500}, 0, 60, {2600, 5400, 0}, 0, 155, 103}};
+    for (auto& l : L) {
+        sky(l.at, l.h, l.v, l.model); waypoint(l.to); double t0 = W.t; tapKey(); check(driver::on(), std::string(l.n) + ": starts"); bool ok = runUntil(600, landed);
+        std::printf("  %-34s %3.0f s, down %3.0f m in at %2.0f mph, %.1f m/s, %.1f m off the line, stopped at %3.0f m, lowest %2.0f m, bank %2.0f\n", l.n, (W.t - t0) / 1000, S.downS, S.downV * 2.237f, S.downVz, S.downD, S.stopS, S.minClear, S.maxBank);
+        check(ok, std::string(l.n) + ": lands"); goodLanding(l.n, l.field, l.len); check(S.minClear > 15, std::string(l.n) + ": keeps clear of the ground"); check(S.maxBank < 48, std::string(l.n) + ": no stunts"); }
+    { sky({200, 3900, 200}, -60, 55); waypoint({2093, 4769.5f, 0}); tapKey(); bool ok = runUntil(300, landed); std::printf("  taxis to %.1f m from a waypoint by the runway\n", flatD(mine().pos, {2093, 4769.5f, 0})); check(ok && flatD(mine().pos, {2093, 4769.5f, 0}) < 4 && S.crash.empty(), "taxis to a waypoint beside the runway"); }
+    { sky({200, 3900, 200}, -60, 55); for (float d = -24; d < -6; d += 3) S.trees.push_back({onStrip(0, 190, d), 1, 46}); waypoint({2137, 4780, 0}); tapKey(); bool ok = runUntil(300, landed); check(ok && S.crash.empty() && mine().v < 0.7f && sOf(kFields[0], mine().pos) < 180, "hands over when the way to the hangar is blocked"); }
+    { sky({200, 3900, 200}, -60, 55); S.trees.push_back({onStrip(0, -170, 0), 4, 40.2f + 20}); waypoint({2137, 4780, 0}); tapKey(); bool ok = runUntil(500, landed); std::printf("  tree on the approach: %.0f m in\n", S.downS); check(ok, "tree on the approach: lands"); goodLanding("tree on the approach", 0, 155); }
+    { sky({200, 3900, 200}, -60, 55); int p = car(onStrip(0, 140), 0, 0); W.cars[p].pos.z = 40.2f; waypoint({2137, 4780, 0}); tapKey(); bool ok = runUntil(500, landed); std::printf("  plane parked at the far end: stopped at %.0f m\n", S.stopS); check(ok && S.stopS < 131, "stops short of a parked plane"); goodLanding("parked plane", 0, 155); }
+    { sky({200, 3900, 200}, -60, 55); int p = car(onStrip(0, 40), 0, 0); W.cars[p].pos.z = 40.2f; waypoint({2137, 4780, 0}); tapKey(); check(!runUntil(100, [] { return S.touched; }) && driver::on(), "goes round while the runway is blocked"); W.cars.erase(p); bool ok = runUntil(300, landed); check(ok, "lands once it is clear"); goodLanding("after waiting", 0, 155); }
+    { sky({200, 3900, 200}, -60, 55); int p = car(onStrip(0, 40), 0, 0); W.cars[p].pos.z = 40.2f; waypoint({2137, 4780, 0}); tapKey(); check(runUntil(900, idle) && !S.touched && mine().pos.z > 80, "gives the plane back up high if it never clears"); }
+    for (int k = 0; k < 5; ++k) { const char* n[] = {"at 25 fps", "at 144 fps", "in a gale", "with a sluggish plane", "without wheel contact reports"}; sky({200, 3900, 200}, 100, 55); if (k == 0) W.dt = 1.f / 25; if (k == 1) W.dt = 1.f / 144; if (k == 2) S.wind = 4; if (k == 3) S.follow = 0.35f; if (k == 4) S.wheelsTold = false; waypoint({2137, 4780, 0}); tapKey(); bool ok = runUntil(400, landed); std::printf("  %-30s down %3.0f m in, %.1f m/s, %.1f m off, stopped at %3.0f m\n", n[k], S.downS, S.downVz, S.downD, S.stopS); check(ok, std::string(n[k]) + ": lands"); goodLanding(n[k], 0, 155); }
+    { sky({200, 3900, 200}, -60, 55); S.obey = false; waypoint({2137, 4780, 0}); tapKey(); check(runUntil(20, [] { return W.task.kind == "planeland"; }) && flatD(W.task.to, {2073, 4770.8f, 0}) < 1 && S.gear == 0, "falls back on the game's pilot if the plane won't be guided"); W.down = {C::YawL}; run(0.3f); check(idle(), "and still gives it back"); }
+    for (int k = 0; k < 4; ++k) { Vec3 a[] = {{1800, 1700, 420}, {-1700, 3600, 420}, {1500, 6600, 1000}, {2700, 2300, 420}}; sky(a[k], k == 2 ? 180.f : 20.f, 55); S.heights = false; waypoint({2137, 4780, 0}); tapKey(); bool ok = runUntil(500, landed); std::printf("  without height data %d: lowest %.0f m\n", k + 1, S.minClear); check(ok && S.crash.empty() && S.minClear > 5 && S.field == 0, "sees hills even without height data"); }
+    { sky({200, 3900, 200}, -60, 55); S.obey = false; W.mission = true; blip(1, 5, {-2900, 3300, 0}, true); run(1.3f); tapKey(); check(runUntil(20, [] { return W.task.kind == "plane"; }), "the game's pilot also flies to mission markers"); }
+    for (int k = 0; k < 6; ++k) { sky({200, 3900, 200}, -60, 55); waypoint({2137, 4780, 0}); tapKey(); run(5 + 7.f * float(k)); check(driver::on(), "still flying"); W.down = {C::ThrottleUp}; run(0.3f); W.down.clear(); check(idle() && !S.setV, "throttle takes the plane back"); }
+    { sky(onStrip(0, 60) + Vec3{0, 0, 1.65f}, 295, 0); S.gear = 0; waypoint({-1000, -2900, 0}); tapKey(); check(idle(), "a parked plane is left alone when the trip is too far"); }
+    { sky({200, 3900, 200}, -60, 55); waypoint({2137, 4780, 0}); tapKey(); run(4); waypoint({1700, 3260, 0}); bool ok = runUntil(400, landed); check(ok && S.field == 1 && S.crash.empty(), "moving the waypoint changes the airfield"); }
+    }
+    if (sec("trevor")) {   // the smuggling flight: follow a plane, pass low over the drop, land, taxi to the hangar
+      sky({1500, 3300, 120}, 100, 50); W.mission = true; int ron = car({1300, 3340, 130}, 100, 52); W.cars[ron].pos.z = 130; int b = blip(1, 3, {}, false, ron); run(1.3f); tapKey(); for (auto& t : W.texts) std::printf("  text: %s\n", t.c_str()); std::printf("  start: %s | %s, %.0f m up, %.0f m/s\n", driver::status().title.c_str(), driver::status().line.c_str(), mine().pos.z - land(mine().pos.x, mine().pos.y), S.v.len()); check(driver::on(), "follows the other plane"); float far = 0, low = 1e9f, high = 0; run(12);
+      runUntil(45, [&] { far = std::fmax(far, flatD(mine().pos, W.cars[ron].pos)); low = std::fmin(low, mine().pos.z - land(mine().pos.x, mine().pos.y)); high = std::fmax(high, mine().pos.z - land(mine().pos.x, mine().pos.y)); return false; });
+      std::printf("  following: never more than %.0f m behind, %.0f to %.0f m up\n", far, low, high); check(far < 260 && low > 18 && S.crash.empty(), "stays with it");
+      W.blips.erase(b); W.cars.erase(ron); S.mark = {-2900, 3300, 0}; S.passed = 1e9f; b = blip(1, 5, S.mark, true); bool over = runUntil(200, [] { return S.passed < 25; }); float up = mine().pos.z - land(mine().pos.x, mine().pos.y); std::printf("  over the drop: %.0f m to the side, %.0f m up, driving %d\n", S.passed, up, driver::on()); check(over && up < 90 && S.crash.empty(), "passes low over the drop"); run(60); check(driver::on() && !S.touched && S.crash.empty(), "keeps circling until the mission moves on");
+      W.blips.erase(b); b = blip(1, 5, {2110, 4775, 41}, true); bool ok = runUntil(400, [] { return S.touched && mine().v < 0.6f && !driver::on(); }); std::printf("  home: down %.0f m in, stopped at %.0f m, %.1f m from the marker\n", S.downS, S.stopS, flatD(mine().pos, {2110, 4775, 0})); check(ok, "flies home and lands"); goodLanding("home", 0, 190);
+      W.blips.erase(b); b = blip(1, 5, {2125, 4762, 41}, true); ok = runUntil(60, [] { return flatD(mine().pos, {2125, 4762, 0}) < 4 && mine().v < 0.6f; }); check(ok && S.crash.empty(), "then taxis to the hangar"); }
+    for (int q = 1; q <= 4; ++q) if (sec("land" + std::to_string(q))) { Rng r; r.s = 991u * uint32_t(q) + 3; int good = 0, all = 0; float low = 1e9f, hard = 0, wide = 0, longest = 0; std::map<std::string, int> bad;
+      for (int k = 0; k < 30; ++k) { int f = r.upto(3); Vec3 at = kFields[f].a + Vec3{r.range(-3500, 3500), r.range(-3500, 3500), 0}; at.z = land(at.x, at.y) + r.range(30, 700); float h = r.range(-180, 180); bool wall = false; for (float t = 0; t < 8; t += 0.5f) { Vec3 p = at + headingDir(h) * (55 * t); if (land(p.x, p.y) + 25 > at.z + 6 * t) wall = true; } if (wall) { --k; continue; }
+        sky(at, h, r.range(35, 75)); S.wind = r.range(0.3f, 2); waypoint(onStrip(f, r.range(0, 400), r.range(-200, 200))); double t0 = W.t; tapKey(); bool ok = runUntil(700, landed); ++all; float len = f == 0 ? 160.f : f == 1 ? 600.f : 890.f;
+        std::string why = !ok ? "never landed" : !S.crash.empty() ? S.crash : S.field != f ? "wrong runway" : S.downS < -5 || S.stopS > len + 230 ? "missed the runway" : S.downVz < -2.6f ? "heavy landing" : !S.gearDown ? "wheels up" : S.minClear < 8 ? "scraped the hills" : "";
+        if (why.empty()) ++good; else { ++bad[why]; std::printf("  %s: from %.0f,%.0f,%.0f heading %.0f to %s, ended %.0f,%.0f,%.0f\n", why.c_str(), at.x, at.y, at.z, h, kFields[f].name, mine().pos.x, mine().pos.y, mine().pos.z); }
+        low = std::fmin(low, S.minClear); hard = std::fmin(hard, S.downVz); wide = std::fmax(wide, std::fabs(S.downD)); longest = std::fmax(longest, float(W.t - t0) / 1000); }
+      std::printf("  %d of %d landed well, hardest %.1f m/s, furthest off the line %.1f m, closest to the hills %.0f m, longest %.0f s\n", good, all, hard, wide, low, longest); check(good == all, "every landing is a good one"); }
     if (sec("menu")) {
     { fresh(lane(0, 10, 0), 0); blip(78, 0, {240, 240, 0}, false); blip(88, 0, {480, 480, 0}, false); blip(110, 0, {120, 300, 0}, false); run(1); ui::key(cfg.key, true); run(0.6f); ui::key(cfg.key, false); check(ui::menuOpen(), "holding the key opens the menu"); check(sees("Mission: Michael") && sees("Ammu-Nation") && sees("Driving settings"), "lists places"); W.down = {C::FeAccept}; step(); W.down.clear(); run(0.3f); check(driver::on() && W.wp, "picking a mission drives there"); check(runUntil(200, idle) && flatD(mine().pos, {240, 240, 0}) < 12, "and arrives");
       ui::openMenu(); W.down = {C::FeDown}; step(); W.down.clear(); step(); W.down = {C::FeAccept}; step(); W.down.clear(); step(); check(sees("Break traffic rules") && sees("By the book"), "settings page opens"); W.down = {C::FeRight}; step(); W.down.clear(); step(); check(cfg.speeding == 3 && cfg.cutIn && cfg.breakRules && sees("Rush"), "rush sets all three"); W.down = {C::FeRight}; step(); W.down.clear(); step(); check(!cfg.speeding && !cfg.cutIn && !cfg.breakRules, "and puts them back"); W.down = {C::FeDown}; step(); W.down.clear(); step(); W.down = {C::FeRight}; step(); W.down.clear(); step(); check(cfg.speeding == 1, "changes speeding"); W.down = {C::FeDown}; step(); W.down.clear(); step(); W.down = {C::FeAccept}; step(); W.down.clear(); step(); check(cfg.cutIn, "changes cutting in"); Config s; s.load(); check(s.speeding == 1 && s.cutIn, "and saves both"); }

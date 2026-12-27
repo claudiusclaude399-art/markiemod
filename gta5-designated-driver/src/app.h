@@ -95,6 +95,18 @@ void take(); void release();
 bool steer(float target);
 }
 
+namespace flight {          // planes: getting there, landing and taxiing
+enum class Result { Busy, Here, Landed, Failed };
+constexpr float kTaxi = 230;   // metres we will taxi at most
+void reset();
+const char* begin(Vehicle v, Vec3 to, Entity chase, bool waypoint);   // the airfield it will land at, or null when it will not
+bool onGround(Vehicle v); bool canTaxi(Vec3 to); bool rolling();
+float fromStrip();          // how far the goal is from the runway we picked
+void retarget(Vec3 to, Entity chase);
+Result update();
+const std::string& status();
+}
+
 namespace ui {
 void reset(); void key(int vk, bool down);
 void poll(); void draw();
