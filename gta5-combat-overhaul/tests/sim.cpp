@@ -27,7 +27,7 @@ struct SimPed {
 struct World {
     std::map<int, SimPed> peds; int me = 1, nextId = 2;
     double real = 0, game = 100000; float scale = 1, frame = 1.f / 60;
-    std::set<int> down, prev, disabled, allDisabled;
+    std::set<int> down, prev, disabled, allDisabled, charKeys;
     std::map<int, float> axis;
     std::set<std::string> loadedDicts; std::map<std::string, int> asked;
     bool ptfx = false, ptfxNow = false, paused = false, onlineGame = false, cutscene = false, clipset = false, shooting = false, aiming = false, special = false, bulletNear = false, blast = false;
@@ -222,7 +222,7 @@ static std::map<std::string, Fn>& table() {
     t["IS_BULLET_IN_AREA"] = [] { ri(W.bulletNear); };
     t["HAS_BULLET_IMPACTED_IN_AREA"] = [] { ri(W.bulletNear); };
     t["IS_EXPLOSION_IN_SPHERE"] = [] { ri(W.blast); };
-    t["DISABLE_CONTROL_ACTION"] = [] { if (ia(0) == 0) W.disabled.insert(ia(1)); };
+    t["DISABLE_CONTROL_ACTION"] = [] { if (ia(1) >= 166 && ia(1) <= 169) W.charKeys.insert(ia(1)); else if (ia(0) == 0) W.disabled.insert(ia(1)); };
     t["IS_CONTROL_JUST_PRESSED"] = [] { int c = ia(1); ri(!W.disabled.count(c) && W.down.count(c) && !W.prev.count(c)); };
     t["IS_DISABLED_CONTROL_JUST_PRESSED"] = [] { int c = ia(1); ri((W.disabled.count(c) || ia(0) == 2) && W.down.count(c) && !W.prev.count(c)); };
     t["IS_CONTROL_PRESSED"] = [] { ri(W.down.count(ia(1)) != 0); };
@@ -431,6 +431,7 @@ int main() {
     fresh(); ui::key(cfg.keyMenu); step(); check(ui::menuOpen(), "menu opens"); for (int i = 0; i < 40; ++i) { tapKey(C::FeDown); tapKey(i & 1 ? C::FeRight : C::FeLeft); } tapKey(C::FeCancel); check(!ui::menuOpen(), "menu closes"); W.paused = true; ui::key(cfg.keyMenu); step(); check(!W.paused && ui::menuOpen(), "menu key leaves the pause screen and opens the menu");
     fresh(); cfg.tutorialDone = false; spawn({0, 1.6f, 0}); for (int i = 0; i < 32; ++i) { W.peds[1].hp = 200; run(1000); }
     check(cfg.tutorialDone, "tutorial plays once");
+    check(W.charKeys == std::set<int>{168, 169}, "F7 and F8 no longer switch character");
 
     std::puts("online sessions are left alone");
     fresh(); W.onlineGame = true; spawn({0, 1.4f, 0}); run(200); W.allDisabled.clear(); W.clips.clear(); tapKey(C::Attack); run(800); check(W.clips.empty() && W.allDisabled.empty(), "inactive online");

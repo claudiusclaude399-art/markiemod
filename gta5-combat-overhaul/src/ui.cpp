@@ -127,6 +127,8 @@ void toggle() {
 }
 
 void pollKeys() {
+    for (int vk : {cfg.keyMenu, cfg.keyToggle})   // F5 to F8 also switch character in the game: keep ours to ourselves
+        if (vk >= 0x74 && vk <= 0x77) N::DISABLE_CONTROL_ACTION(0, 166 + vk - 0x74, true);
     uint32_t k = pressed.exchange(0);
     if (k & 2) toggle();
     bool pad = !F.keyboard && N::IS_DISABLED_CONTROL_PRESSED(2, C::FeLB) && tap(C::FeRS);

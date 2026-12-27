@@ -26,6 +26,8 @@ To uninstall, delete `BlacktopCombat.asi`, `.ini` and `.log`. Your save is never
 The row is drawn over the pause screen: the game's own settings list is built into its data files and an ASI
 cannot add to it. Choices are saved in `BlacktopCombat.ini`, where the keys can be changed too.
 
+F7 and F8 normally switch character, so the mod blocks that while it uses them. Hold Alt for the character wheel instead.
+
 ## Fighting
 
 | Action | Keyboard | Controller |

@@ -2,6 +2,7 @@
 """Generate typed native wrappers and the test signature table.
 
 usage: gen_natives.py natives_gen9.json animDictsCompact.json particleEffectsCompact.json
+       gen_natives.py natives_gen9.json --root ../other-project     (natives only)
 
 The first file comes from alloc8or/gta5-nativedb-data, the other two from
 DurtyFree/gta-v-data-dumps. Only the natives listed in tools/natives.txt are emitted.
@@ -10,6 +11,9 @@ import json, pathlib, sys
 
 here = pathlib.Path(__file__).resolve().parent
 root = here.parent
+if "--root" in sys.argv:
+    root = pathlib.Path(sys.argv[sys.argv.index("--root") + 1]).resolve()
+    here = root / "tools"
 db = json.load(open(sys.argv[1]))
 by_name = {n["name"]: (int(h, 16), ns, n) for ns, d in db.items() for h, n in d.items()}
 
@@ -46,18 +50,20 @@ for n in names:
 out.append("}  // namespace N")
 tab.append("};")
 
-anims = {x["DictionaryName"]: x["Animations"] for x in json.load(open(sys.argv[2]))}
-used = [l.strip() for l in (here / "anim_dicts.txt").read_text().splitlines() if l.strip()]
-tab += ["struct ClipName { const char* dict; const char* clip; };", "static const ClipName kClips[] = {"]
-for u in used:
-    if u not in anims:
-        sys.exit("animation dictionary not in the game: " + u)
-    tab += [f'  {{"{u}", "{c}"}},' for c in sorted(anims[u])]
-tab.append("};")
-fx = {x["DictionaryName"]: x["EffectNames"] for x in json.load(open(sys.argv[3]))}
-tab.append("static const char* const kCoreFx[] = {")
-tab += [f'  "{e}",' for e in sorted(set(fx["core"]))]
-tab.append("};")
+used = []
+if "--root" not in sys.argv:
+    anims = {x["DictionaryName"]: x["Animations"] for x in json.load(open(sys.argv[2]))}
+    used = [l.strip() for l in (here / "anim_dicts.txt").read_text().splitlines() if l.strip()]
+    tab += ["struct ClipName { const char* dict; const char* clip; };", "static const ClipName kClips[] = {"]
+    for u in used:
+        if u not in anims:
+            sys.exit("animation dictionary not in the game: " + u)
+        tab += [f'  {{"{u}", "{c}"}},' for c in sorted(anims[u])]
+    tab.append("};")
+    fx = {x["DictionaryName"]: x["EffectNames"] for x in json.load(open(sys.argv[3]))}
+    tab.append("static const char* const kCoreFx[] = {")
+    tab += [f'  "{e}",' for e in sorted(set(fx["core"]))]
+    tab.append("};")
 (root / "src/natives.gen.h").write_text("\n".join(out) + "\n")
 (root / "tests/game_tables.gen.h").write_text("\n".join(tab) + "\n")
 print(len(names), "natives,", len(used), "animation dictionaries")
